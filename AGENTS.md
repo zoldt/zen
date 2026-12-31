@@ -11,11 +11,11 @@ and related repositories.
 their own repositories:
 
 - **[zoldt/clusters.nix](https://github.com/zoldt/clusters.nix)** — Kubernetes
-  cluster modules, including `k3s` and its initial configuration, plus a
-  MicroVM configuration that wraps the bare-metal cluster config. Host configs
-  live in `zen`, and a host in `zen` can include either the bare-metal module
-  or the MicroVM-wrapped module to support both bare-metal and virtualized
-  clusters.
+  cluster modules, including `k3s` and its initial configuration, a MicroVM
+  configuration that wraps the bare-metal cluster config, and the built
+  manifests that Argo deploys. Host configs live in `zen`, and a host in `zen`
+  can include either the bare-metal module or the MicroVM-wrapped module to
+  support both bare-metal and virtualized clusters.
 - **[zoldt/agents.nix](https://github.com/zoldt/agents.nix)** — AI agent
   harnesses, AI tools, setups, and services. If a new agent harness or AI tool
   needs to be packaged, it goes in `agents.nix` (not `packages.nix` or `zen`).

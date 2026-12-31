@@ -17,7 +17,7 @@ own repository:
 
 | Repository | Owns | Integration with `zen` |
 | --- | --- | --- |
-| [zoldt/clusters.nix](https://github.com/zoldt/clusters.nix) | Kubernetes cluster modules (`k3s` + initial config) and a MicroVM wrapper around the bare-metal config | Included by hosts in `zen` to run either bare-metal or virtualized clusters |
+| [zoldt/clusters.nix](https://github.com/zoldt/clusters.nix) | Kubernetes cluster modules (`k3s` + initial config), a MicroVM wrapper around the bare-metal config, and built manifests deployed by Argo | Included by hosts in `zen` to run either bare-metal or virtualized clusters |
 | [zoldt/agents.nix](https://github.com/zoldt/agents.nix) | AI agent harnesses, AI tools, setups, and services | Consumed today via overlays + `modules.homeManager` / `modules.nixos`; will refactor to Den aspects |
 | [zoldt/packages.nix](https://github.com/zoldt/packages.nix) | Other custom packages (non-AI) and custom NixOS / Home Manager modules & options | Consumed today via `overlays.default` + `homeModules` / `nixosModules`; will refactor to Den aspects |
 | External secrets repo *(TBD)* | Secrets (`sops-nix`) | Secrets live outside `zen` and are never committed here |
