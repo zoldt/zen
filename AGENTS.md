@@ -12,17 +12,21 @@ their own repositories:
 
 - **[zoldt/clusters.nix](https://github.com/zoldt/clusters.nix)** — Kubernetes
   clusters.
-- **[zoldt/agents.nix](https://github.com/zoldt/agents.nix)** — AI agent setups
-  and services. Currently exports overlays plus `modules.homeManager` and
-  `modules.nixos` (eventually to be refactored to Den aspects). Consume those
-  modules from Den aspects rather than duplicating agent modules here.
-- **[zoldt/packages.nix](https://github.com/zoldt/packages.nix)** — Custom
-  packages and custom NixOS / Home Manager modules and options not in nixpkgs
-  or `llm-agents.nix`. Currently exports `overlays.default`, `homeModules`, and
-  `nixosModules` (eventually to be refactored to Den aspects). Put new custom
-  packages and reusable module options there, not here.
-- **Secrets (`sops-nix`)** — Live in an external repository (TBD). Never commit
-  `sops` secrets files or plaintext credentials to `zen`.
+- **[zoldt/agents.nix](https://github.com/zoldt/agents.nix)** — AI agent
+  harnesses, AI tools, setups, and services. If a new agent harness or AI tool
+  needs to be packaged, it goes in `agents.nix` (not `packages.nix` or `zen`).
+  Currently exports overlays plus `modules.homeManager` and `modules.nixos`
+  (eventually to be refactored to Den aspects). Consume those modules from Den
+  aspects rather than duplicating them here.
+- **[zoldt/packages.nix](https://github.com/zoldt/packages.nix)** — All other
+  custom packages (non-AI/non-harness) and custom NixOS / Home Manager modules
+  and options not in nixpkgs. Currently exports `overlays.default`,
+  `homeModules`, and `nixosModules` (eventually to be refactored to Den
+  aspects). Put new non-AI packages and reusable module options there, not
+  here.
+- **Secrets (external secrets repo, TBD)** — Secrets do not go in `zen`; they
+  belong in the external secrets repository (including `sops-nix` secrets,
+  exact repo TBD). Never commit `sops` files or plaintext credentials to `zen`.
 
 ## Core principles
 
