@@ -54,7 +54,6 @@ repo's MCP servers (`.mcp.json`) or upstream docs:
   - `/denful/den` — Den framework, aspects, policies, batteries, capture
   - `/denful/import-tree` — module tree auto-discovery
   - `/denful/flake-file` — declarative `flake.nix` generation
-  - `/websites/deepwiki_denful_den` — DeepWiki index via Context7
 - **DeepWiki MCP** (`https://mcp.deepwiki.com/mcp`):
   - `denful/den` (https://deepwiki.com/denful/den)
 - **Official docs**: https://den.denful.dev
