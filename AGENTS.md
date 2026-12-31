@@ -7,10 +7,14 @@ and related repositories.
 
 ## Scope and boundaries
 
-`zen` owns hosts, users, and home configurations. Keep unrelated concerns in
+`zen` owns host configurations, users, and home configurations. Keep unrelated concerns in
 their own repositories:
 
 - **[zoldt/clusters.nix](https://github.com/zoldt/clusters.nix)** — Kubernetes
+  cluster modules, including `k3s` and its initial configuration, plus a
+  MicroVM configuration that wraps the bare-metal cluster config. Host configs
+  live in `zen`, and a host in `zen` can include either the bare-metal module
+  or the MicroVM-wrapped module to support both bare-metal and virtualized
   clusters.
 - **[zoldt/agents.nix](https://github.com/zoldt/agents.nix)** — AI agent
   harnesses, AI tools, setups, and services. If a new agent harness or AI tool
