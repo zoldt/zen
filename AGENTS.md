@@ -23,10 +23,10 @@ flakes never import `zen`, keeping the dependency graph strictly one-way:
   from `zen` (wiring host data and whole-system variables via Den constructs
   such as custom classes, `den.schema.conf`, `den.attributes`, and
   `policy.instantiate`).
-- **[zoldt/clusters.nix](https://github.com/zoldt/clusters.nix)** — Kubernetes
+- **[zoldt/clusters.nix](https://github.com/zoldt/clusters.nix)** *(private)* — Kubernetes
   cluster modules, including `k3s` and its initial configuration, a MicroVM
   configuration that wraps the bare-metal cluster config, and the built
-  manifests that Argo deploys. Consumed as a flake input so a host in `zen`
+  manifests that Argo deploys. Consumed lazily as a flake input so a host in `zen`
   can include either the bare-metal aspect or the MicroVM-wrapped aspect to
   support both bare-metal and virtualized clusters.
 - **[zoldt/agents.nix](https://github.com/zoldt/agents.nix)** — Greenfield Den
@@ -190,7 +190,7 @@ Keep Den's four concepts distinct:
   - Keep `agents.nix`'s `llm-agents` `nixpkgs` unfollowed (do not force
     `inputs.nixpkgs.follows = "nixpkgs"` on `agents.nix`) so packages hit the
     numtide binary cache.
-  - Keep private inputs (`infra.nix`, `secrets.nix`) lazy (referenced only
+  - Keep private inputs (`infra.nix`, `clusters.nix`, `secrets.nix`) lazy (referenced only
     inside host/service/stack option bodies, never forced at top level) so
     public outputs like `devShells.nix` stay consumable without private-repo
     credentials.
