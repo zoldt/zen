@@ -28,12 +28,19 @@ that rarely changes; keep domain logic there rather than in `zen`:
   can include either the bare-metal module or the MicroVM-wrapped module to
   support both bare-metal and virtualized clusters.
 - **[zoldt/agents.nix](https://github.com/zoldt/agents.nix)** — AI agent
-  harnesses, AI tools, setups, and services. If a new agent harness or AI tool
-  needs to be packaged, it goes in `agents.nix` (not `packages.nix` or `zen`).
-  Consumed as a flake input; currently exports overlays plus
-  `modules.homeManager` and `modules.nixos` (eventually to be refactored to
-  Den aspects). Consume those modules from Den aspects rather than duplicating
-  them here.
+  harnesses, AI tools, standalone runnable agent packages
+  (`nix run github:zoldt/agents.nix#<agent>` so agents can run anywhere), and
+  server-side agent services. If a new agent harness or AI tool needs to be
+  packaged, it goes in `agents.nix` (not `packages.nix` or `zen`). Consumed as
+  a flake input; currently exports overlays plus `modules.homeManager` and
+  `modules.nixos` (to be refactored to standalone runnable wrappers and Den
+  aspects, keeping mutable auth/session state in `$HOME`). Consume those from
+  `zen` rather than duplicating them here.
+- **`zoldt/nvim.nix`** *(planned, standalone `nvf`)* — Standalone Neovim
+  configuration built with [nvf](https://github.com/NotAShelf/nvf) (following
+  Den's `nvf-standalone` pattern) so `nix run github:zoldt/nvim.nix` works
+  anywhere, and also consumed as a flake input by `zen`. Do not manage Neovim
+  or agent configs via `git-sync` or a mutable dotfiles repo.
 - **[zoldt/packages.nix](https://github.com/zoldt/packages.nix)** — All other
   custom packages (non-AI/non-harness) and custom NixOS / Home Manager modules
   and options not in nixpkgs. Consumed as a flake input; currently exports
@@ -103,10 +110,11 @@ Keep Den's four concepts distinct:
   `flake-file.inputs` and regenerate `flake.nix` with `nix run .#write-flake`.
   Never edit `flake.nix` by hand.
 - **Composing domain flakes**: Pull `infra.nix`, `clusters.nix`, `agents.nix`,
-  and `packages.nix` in as `flake-file.inputs` and run everything from `zen`.
-  Keep reusable domain logic in those flakes; keep `zen` to host/user/home
-  declarations, whole-system variables (`den.attributes`), and the glue
-  aspects/namespaces (`inputs.den.namespace`) that plug them together.
+  `nvim.nix`, and `packages.nix` in as `flake-file.inputs` and run everything
+  from `zen`. Keep reusable domain logic in those flakes; keep `zen` to
+  host/user/home declarations, whole-system variables (`den.attributes`), and
+  the glue aspects/namespaces (`inputs.den.namespace`) that plug them
+  together.
 - **Interim consumption of `agents.nix` and `packages.nix`**: Apply their
   overlays (`overlays.default`) and import their exported Home Manager / NixOS
   modules inside the appropriate Den aspect class block (`homeManager` /

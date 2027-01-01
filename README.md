@@ -20,7 +20,8 @@ that wire them into the domain flakes below (each consumed as a flake input):
 | --- | --- | --- |
 | `zoldt/infra.nix` *(planned)* | Terraform / OpenTofu infrastructure via [terranix](https://terranix.org) | Flake input run from `zen`; wired with host data and system variables via Den |
 | [zoldt/clusters.nix](https://github.com/zoldt/clusters.nix) | Kubernetes cluster modules (`k3s` + initial config), a MicroVM wrapper around the bare-metal config, and built manifests deployed by Argo | Flake input; included by hosts in `zen` to run either bare-metal or virtualized clusters |
-| [zoldt/agents.nix](https://github.com/zoldt/agents.nix) | AI agent harnesses, AI tools, setups, and services | Flake input; consumed today via overlays + `modules.homeManager` / `modules.nixos`; will refactor to Den aspects |
+| [zoldt/agents.nix](https://github.com/zoldt/agents.nix) | Standalone runnable agent packages (`nix run github:zoldt/agents.nix#<agent>`), AI tools, setups, and server modules | Flake input; consumed today via overlays + `modules.homeManager` / `modules.nixos`; moving to standalone wrappers + Den aspects |
+| `zoldt/nvim.nix` *(planned)* | Standalone `nvf` Neovim flake (`nix run github:zoldt/nvim.nix`) | Flake input; portable standalone package also consumed by `zen` |
 | [zoldt/packages.nix](https://github.com/zoldt/packages.nix) | Other custom packages (non-AI) and custom NixOS / Home Manager modules & options | Flake input; consumed today via `overlays.default` + `homeModules` / `nixosModules`; will refactor to Den aspects |
 | External secrets repo *(TBD)* | Secrets (`sops-nix`) | Secrets live outside `zen` and are never committed here |
 
