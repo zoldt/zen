@@ -7,8 +7,9 @@ agent tooling.
 
 > This repository is currently a docs-first scaffold. The next step is
 > initializing the flake from Den's `default` template (`flake-parts`,
-> `flake-file`, `import-tree`, `home-manager`, `nh`), then wiring the dev shell
-> (`nixd`) and config graph app (`den-diagram`).
+> `flake-file`, `import-tree`, `home-manager`, `nh`), then wiring the repo dev
+> shell (`nixd`, `alejandra`) and pure config graph outputs (`flake.diagrams`
+> via `den-diagram`).
 
 ## Related repositories
 
@@ -40,9 +41,10 @@ Once initialized from Den's `default` template:
 Planned flake commands (available after stubbing the template):
 
 ```sh
-nix develop            # dev shell with nixd and Nix tooling
-nix run .#write-flake  # regenerate flake.nix from flake-file.inputs
-nix run .#graph        # render resolved Den aspect/scope graph via den-diagram
-nix flake check        # validate flake, checks, and check-flake-file
-nix run .#<host>       # build a host via nh (pass `-- switch` to switch)
+nix develop                               # repo-local dev shell (nixd, alejandra, nh)
+nix run .#write-flake                     # regenerate flake.nix from flake-file.inputs
+nix eval --raw .#diagrams.summary         # fleet Markdown summary via den-diagram
+nix eval --raw .#diagrams.<host>-summary  # per-host aspect/policy summary
+nix flake check                           # validate flake, checks, and check-flake-file
+nix run .#<host>                          # build a host via nh (pass `-- switch` to switch)
 ```

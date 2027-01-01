@@ -19,8 +19,8 @@ that rarely changes; keep domain logic there rather than in `zen`:
 - **`zoldt/infra.nix`** *(planned, from scratch)* — Terraform / OpenTofu
   infrastructure managed through [terranix](https://terranix.org), consumed as
   a flake input and run from `zen` (wiring host data and whole-system
-  variables via Den constructs such as custom classes, `den.attributes`, and
-  `policy.instantiate`).
+  variables via Den constructs such as custom classes, `den.schema.conf`,
+  `den.attributes`, and `policy.instantiate`).
 - **[zoldt/clusters.nix](https://github.com/zoldt/clusters.nix)** — Kubernetes
   cluster modules, including `k3s` and its initial configuration, a MicroVM
   configuration that wraps the bare-metal cluster config, and the built
@@ -56,15 +56,21 @@ that rarely changes; keep domain logic there rather than in `zen`:
 - **One way to do each thing.** Follow the conventions in this file even if
   nearby code doesn't. When the owner changes a rule, update `AGENTS.md` in the
   same change. Ask before introducing a new recurring convention.
-- **Use what's already solved.** Prefer nixpkgs packages, upstream NixOS / Home
-  Manager options, Den batteries (`den.batteries.*`), and proven flakes over
-  custom code. When nothing proven fits, explain what you checked before
-  writing custom code.
+- **Research upstream APIs before writing code.** Before writing custom code,
+  wrappers, or glue for any library, tool, flake, or framework (such as `den`,
+  `den-diagram`, `flake-file`, `sops-nix`, or `nvf`), inspect its actual public
+  API, top-level exports, helpers, and docs — do not stop at the first snippet
+  that appears to work. Prefer nixpkgs packages, upstream NixOS / Home Manager
+  options, Den batteries (`den.batteries.*`), and built-in library helpers over
+  custom code. Do not write shell scripts or wrapper boilerplate when a pure
+  flake output (`flake.*` + `nix eval --raw`) or direct runnable package
+  (`packages.<name>`) already fits. When nothing upstream fits, briefly state
+  what docs or exports you checked and why before writing custom code.
 - **Code is the docs.** Don't restate what configuration does in prose. Put
   *why* in comments beside the code. Keep `README.md` as a directory/command
   map and `AGENTS.md` for rules.
 - **Names and formatting.** Use kebab-case for files, modules, aspects, and
-  options. Format with `nix fmt`.
+  options. Format with `nix fmt` (`alejandra`).
 
 ## Den conventions
 
@@ -89,17 +95,22 @@ repo's MCP servers (`.mcp.json`) or upstream docs:
 
 Keep Den's four concepts distinct:
 
-- **Entities** (`den.hosts`, `den.homes`, and hosted `users`): *what exists*
-  and its per-entity data. Put shared entity options and defaults in
-  `den.schema.<kind>`.
+- **Entities & shared scalar variables** (`den.hosts`, `den.homes`, hosted
+  `users`, and `den.schema.conf`): *what exists* and its per-entity data.
+  Declare shared single-valued whole-system variables (like `base-url` or
+  `tailnet`) as typed options on `den.schema.conf` (inherited by every `host`,
+  `user`, and `home` as scalar fields such as `host.base-url`), and per-kind
+  defaults/options on `den.schema.<kind>`.
 - **Aspects** (`den.aspects.<feature>`): *what a feature does*, keeping its
   class modules (`nixos`, `darwin`, `homeManager`, etc.) together in one place
   and composing via `includes` and `provides` (alias `_`).
 - **Policies** (`den.policies`): *how entities relate* and where content routes.
   Prefer Den's built-in policies and `den.batteries.*` (`define-user`,
   `primary-user`, `mutual-provider`, `unfree`, etc.) over custom policies.
-- **Attributes & pipes** (`den.attributes`): structured data shared across
-  aspects without coupling them directly.
+- **Attributes & pipes** (`den.attributes`): *multi-producer pools* (firewall
+  ports, persisted paths, backup targets, cross-host pipe data) shared across
+  aspects without coupling them directly — readers always receive a list, so do
+  not use `den.attributes` for single-valued globals.
 
 ### Files and flake wiring
 
@@ -109,33 +120,74 @@ Keep Den's four concepts distinct:
 - **Declarative `flake.nix` (`flake-file`)**: Declare inputs in modules under
   `flake-file.inputs` and regenerate `flake.nix` with `nix run .#write-flake`.
   Never edit `flake.nix` by hand.
+- **Flake output placement**:
+  - Use **`flake.*`** (no `perSystem`) for pure, system-independent outputs
+    such as `flake.diagrams`.
+  - Use **`perSystem`** for simple repo-local utilities (`devShells.default`
+    for running `nix develop` in this repo, `formatter = pkgs.alejandra`,
+    `nh` packages, VM runners). Expose runnable scripts as `packages.<name>`
+    directly rather than adding redundant `apps.<name>` wrappers.
+  - Use **Den aspect output classes** (`den.aspects.<feature>.packages` /
+    `.devShells`) only when individual feature aspects need to contribute
+    packages or dev tools dynamically.
 - **Composing domain flakes**: Pull `infra.nix`, `clusters.nix`, `agents.nix`,
   `nvim.nix`, and `packages.nix` in as `flake-file.inputs` and run everything
   from `zen`. Keep reusable domain logic in those flakes; keep `zen` to
-  host/user/home declarations, whole-system variables (`den.attributes`), and
-  the glue aspects/namespaces (`inputs.den.namespace`) that plug them
-  together.
-- **Interim consumption of `agents.nix` and `packages.nix`**: Apply their
-  overlays (`overlays.default`) and import their exported Home Manager / NixOS
-  modules inside the appropriate Den aspect class block (`homeManager` /
-  `nixos`) until those repos are refactored into Den aspects.
+  host/user/home declarations, whole-system scalar variables
+  (`den.schema.conf`), multi-producer pools (`den.attributes`), and the glue
+  aspects/namespaces (`inputs.den.namespace`) that plug them together.
+- **Interim consumption of `agents.nix` and `packages.nix`**:
+  - With `home-manager.useGlobalPkgs = true`, apply `overlays.default` on
+    `nixos` only (shared automatically with Home Manager — do not duplicate
+    `nixpkgs.overlays` inside `homeManager`).
+  - **`agents.nix`**: Do **not** force `inputs.nixpkgs.follows = "nixpkgs"` on
+    `agents.nix` (its `llm-agents` pin intentionally stays unfollowed so
+    packages hit the numtide binary cache). It exports named modules
+    (`modules.homeManager.{ai,claude,pi,paseo,hermes-desktop,magpie-cli,magpie-desktop}`
+    and `modules.nixos.{hermes,honcho,magpie,paseo}`), not `.default`.
+  - **`packages.nix`**: Exports `overlays.default`, `homeModules.default` (and
+    per-package modules), and `nixosModules.default` (and per-package
+    modules).
+  - Import their NixOS / Home Manager modules inside the matching Den aspect
+    class (`nixos` / `provides.to-users.homeManager`) until those repos are
+    refactored into Den aspects.
+- **Den & NixOS gotchas**:
+  - Use `stateVersion = "26.11"` (via `den.default`).
+  - Keep `"user"` in `den.schema.user.classes` (`[ "user" "homeManager" ]`) so
+    enabling Home Manager does not drop the `user` class.
+  - Host-included aspects deliver Home Manager config via
+    `provides.to-users.homeManager`, never top-level `homeManager`.
+  - Keep `imports = [ ... ];` at the top level of a NixOS module, never inside
+    `lib.mkMerge`.
+  - For optional external secrets (`sops-nix`), never evaluate an unset option
+    like `config.sops.defaultSopsFile != null`; gate on `inputs ? secrets` or
+    `options.sops.defaultSopsFile.isDefined` (or pass credential file paths via
+    module options).
 
 ## Code intelligence and config graph
 
-- **Nix LSP (`nixd`)**: Planned for the repo `devShell` (`nix develop`) to
-  provide semantic Nix diagnostics, hover types, and flake/NixOS/Home Manager
-  option resolution for editors and LSP-capable harnesses.
-- **Config graph (`den-diagram`)**: Planned as a flake app (`nix run .#graph`)
-  built on `den.lib.capture` (`captureFleet`) and
-  [denful/den-diagram](https://github.com/denful/den-diagram). Because
-  `import-tree` and Den's aspect/policy pipeline resolve dynamically at Nix
-  evaluation time, static file inspection cannot show the final wiring. Use
-  `nix run .#graph` (once stubbed) before and after structural aspect, host, or
-  policy changes to inspect:
-  - scope topology (`scope-topology`)
-  - which aspects reach each host/user and what constraints excluded them
-  - policy resolution and cross-aspect pipe flows (`policy-resolution`,
-    `pipe-flow`)
+- **Repo dev shell & Nix LSP (`nixd`)**: Planned for this repo's
+  `perSystem.devShells.default` (used when running `nix develop` inside `zen`,
+  not installed system-wide on hosts) to provide `nixd`, `alejandra`, and `nh`
+  for semantic Nix diagnostics, hover types, and flake/NixOS/Home Manager
+  option resolution.
+- **Config graph (`den-diagram`)**: Expose pure, system-independent
+  `flake.diagrams` outputs built from `den.lib.capture.captureFleet` and
+  [denful/den-diagram](https://github.com/denful/den-diagram) — no shell
+  script wrapper needed. Because `import-tree` and Den's aspect/policy
+  pipeline resolve dynamically at Nix evaluation time, inspect `flake.diagrams`
+  before and after structural aspect, host, or policy changes using
+  `den-diagram`'s built-in Markdown summaries (`diagram.text.fleetSummary`,
+  `diagram.text.hostSummary`), Graph IR JSON (`diagram.fleetGraph.toJSON` /
+  `diagram.toJSON`), and Mermaid views (`scope-topology`, `policy-resolution`,
+  `pipe-flow`, per-host `aspects`):
+  - `nix eval --raw .#diagrams.summary` — fleet-wide Markdown summary
+  - `nix eval --raw .#diagrams.<host>-summary` — per-host aspects, classes,
+    providers, policies, and pipes
+  - `nix eval --raw .#diagrams.scope-topology` — Mermaid scope tree
+  If writing rendered `.md`/`.svg` files to disk is ever needed, use
+  `den-diagram`'s built-in `diagram.export.mkWriteScript` rather than a custom
+  shell script.
 
 ## Workflow and verification
 
@@ -149,8 +201,7 @@ Keep Den's four concepts distinct:
   - For layout-only refactors, compare every affected host's
     `config.system.build.toplevel.drvPath` before and after; explain any
     difference with `nix-diff`.
-  - Run `nix run .#graph` when changing aspects, includes, or policies to verify
-    the resolved topology.
+  - Run `nix eval --raw .#diagrams.summary` (and `.#diagrams.<host>-summary`) when changing aspects, includes, or policies to verify the resolved topology.
 - **Landing changes**: Once the repo is initialized, land changes on `main` via
   pull requests on topic branches rather than pushing directly to `main`. Ask
   before switching a machine unless the owner requested it.
