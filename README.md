@@ -8,8 +8,8 @@ agent tooling.
 > This repository is currently a docs-first scaffold. The next step is
 > initializing the flake from Den's `default` template (`flake-parts`,
 > `flake-file`, `import-tree`, `home-manager`, `nh`), then wiring
-> `modules/dev-shells/nix.nix` (`nixd`, `alejandra`) and pure config graph
-> outputs (`flake.diagrams` via `den-diagram`).
+> `modules/dev-shells/nix.nix` (inheriting from `zoldt/dev.nix`) and pure
+> config graph outputs (`flake.diagrams` via `den-diagram`).
 
 ## Related repositories
 
@@ -19,13 +19,13 @@ that wire them into the domain flakes below (each consumed as a flake input):
 
 | Repository | Exports | Integration with `zen` |
 | --- | --- | --- |
-| [zoldt/infra.nix](https://github.com/zoldt/infra.nix) *(private)* | `denful.infra.{classes.terranix,terranix,schema.conf,stacks}`, `devShells.<system>.default` | Private flake input (kept lazy) run from `zen`; wired with host data and system variables via Den |
-| [zoldt/clusters.nix](https://github.com/zoldt/clusters.nix) *(private)* | `denful.clusters.{main,main-vm,vps,schema.host}`, `manifests/` | Private flake input (kept lazy); Den aspects included by hosts in `zen` (`clusters.main-vm` wraps `clusters.main` in a MicroVM) |
-| [zoldt/agents.nix](https://github.com/zoldt/agents.nix) | `denful.agents.{omp,rules,skills,mcp,schema.conf}`, `packages.<system>.omp`, `overlays.default` | Flake input; `omp` wired first (future harnesses like `agents.claude-code` follow the same pattern), no Home Manager `programs.*` reuse |
-| [zoldt/nvim.nix](https://github.com/zoldt/nvim.nix) | `packages.<system>.default`, `denful.nvim.default` | Flake input exporting a portable standalone package and Den aspect |
-| [zoldt/packages.nix](https://github.com/zoldt/packages.nix) | `packages.<system>.*`, `overlays.default`, `denful.packages.{overlay,schema.conf,<feature>}` | Flake input for non-AI custom packages and reusable NixOS / Home Manager Den aspects |
-| [zoldt/secrets.nix](https://github.com/zoldt/secrets.nix) *(private)* | `denful.secrets.{schema.conf,sops}`, `packages.<system>.edit` | Private flake input (kept lazy); entity unlock options and `sops-nix` encapsulated outside `zen` |
-| [zoldt/.github](https://github.com/zoldt/.github) | Reusable `on.workflow_call` workflows in `.github/workflows/*.yml`, `packages.<system>.render-workflows`, `checks.<system>.actions` | Called across all `zoldt/*` repos, pinned by commit SHA |
+| [zoldt/infra.nix](https://github.com/zoldt/infra.nix) *(private)* | `flakeModules.terranix`, `denful.infra.{classes.terranix,terranix,schema.conf,stacks}`, `devShells.<system>.{nix,default}` | Private flake input run from `zen`; imports `inputs.infra.flakeModules.terranix` and wires host data/system vars via Den |
+| [zoldt/clusters.nix](https://github.com/zoldt/clusters.nix) *(private)* | `denful.clusters.{main,main-vm,vps,schema.host}`, `manifests/`, `devShells.<system>.{nix,default}` | Private flake input; Den aspects included by hosts in `zen` (`clusters.main-vm` wraps `clusters.main` in a MicroVM) |
+| [zoldt/agents.nix](https://github.com/zoldt/agents.nix) | `denful.agents.{omp,rules,skills,mcp,schema.conf}`, `packages.<system>.omp`, `overlays.default`, `devShells.<system>.{nix,default}` | Flake input; `omp` wired first (future harnesses like `agents.claude-code` follow the same pattern), no Home Manager `programs.*` reuse |
+| [zoldt/dev.nix](https://github.com/zoldt/dev.nix) | `packages.<system>.default`, `devShells.<system>.{nix,default}`, `denful.dev.{nvim,schema.conf}` | Public flake input with zero `zoldt/*` inputs; owns `nvf` Neovim (with Nix-bundled LSPs/formatters) and reusable dev shells for every repo |
+| [zoldt/packages.nix](https://github.com/zoldt/packages.nix) | `packages.<system>.*`, `overlays.default`, `denful.packages.{overlay,schema.conf,<feature>}`, `devShells.<system>.{nix,default}` | Flake input for non-AI custom packages and reusable NixOS / Home Manager Den aspects |
+| [zoldt/secrets.nix](https://github.com/zoldt/secrets.nix) *(private)* | `denful.secrets.{schema.conf,sops}`, `packages.<system>.edit`, `devShells.<system>.{nix,default}` | Private flake input; entity unlock options and `sops-nix` encapsulated outside `zen` |
+| [zoldt/.github](https://github.com/zoldt/.github) | Reusable `on.workflow_call` workflows in `.github/workflows/*.yml`, `packages.<system>.render-workflows`, `checks.<system>.actions`, `devShells.<system>.{nix,default}` | Called across all `zoldt/*` repos, pinned by commit SHA |
 
 ## Exports
 
@@ -35,9 +35,9 @@ Once initialized from Den's `default` template, `zen` exposes:
 | --- | --- | --- |
 | `nixosConfigurations.<host>` | *(per host)* | NixOS host configurations |
 | `homeConfigurations.<home>` | *(when declared)* | Standalone Home Manager configurations |
-| `devShells.<system>.nix` (aliased to `devShells.<system>.default`) | `nixd`, `alejandra` | Reusable Nix dev shell (`nix develop github:zoldt/zen#nix` or `inputsFrom`) |
+| `devShells.<system>.nix` (aliased to `devShells.<system>.default`) | *(from `zoldt/dev.nix`)* | `zen`'s repo dev shell inheriting `inputs.dev.devShells.${system}.nix` (`nvim`, `nixd`, `nixfmt`, `nixfmt-tree`); external/work projects reuse `github:zoldt/dev.nix#nix` directly |
 | `diagrams.*` | `summary`, `<host>-summary`, `scope-topology` | Pure system-independent `den-diagram` outputs |
-| `formatter.<system>` | `pkgs.alejandra` | Flake formatter |
+| `formatter.<system>` | `pkgs.nixfmt-tree` | Official RFC 166 `nixfmt` via `nixfmt-tree` |
 
 ## Planned layout and commands
 
@@ -54,11 +54,11 @@ Once initialized from Den's `default` template:
 Planned flake commands (available after stubbing the template):
 
 ```sh
-nix develop                               # Nix devShell (`devShells.nix`: nixd, alejandra)
-nix develop .#nix                         # same shell explicitly (reusable from other repos)
+nix develop                               # enter devShells.nix (from zoldt/dev.nix: nvim, nixd, nixfmt, nixfmt-tree)
 nix run .#write-flake                     # regenerate flake.nix from flake-file.inputs
 nix eval --raw .#diagrams.summary         # fleet Markdown summary via den-diagram
 nix eval --raw .#diagrams.<host>-summary  # per-host aspect/policy summary
+nix fmt                                   # format Nix files with nixfmt-tree (RFC 166)
 nix flake check                           # validate flake, checks, and check-flake-file
 nh os switch                              # switch a host from a fleet-admin machine (`admin` aspect)
 ```

@@ -19,16 +19,16 @@ flakes never import `zen`, keeping the dependency graph strictly one-way:
 
 - **[zoldt/infra.nix](https://github.com/zoldt/infra.nix)** *(private)* —
   Terraform / OpenTofu infrastructure managed through
-  [terranix](https://terranix.org), consumed lazily as a flake input and run
-  from `zen` (wiring host data and whole-system variables via Den constructs
-  such as custom classes, `den.schema.conf`, `den.attributes`, and
-  `policy.instantiate`).
+  [terranix](https://terranix.org), consumed as a flake input and run from
+  `zen`. Exports `flakeModules.terranix` (wrapping `terranix.flakeModule` and
+  the `pkgs.opentofu` bridge), `infra.classes.terranix`, `infra.terranix`,
+  `infra.schema.conf`, and `infra.stacks`.
 - **[zoldt/clusters.nix](https://github.com/zoldt/clusters.nix)** *(private)* — Kubernetes
   cluster aspects: `clusters.main` (bare-metal main `k3s` + initial bootstrap),
   `clusters.main-vm` (`clusters.main` wrapped inside a MicroVM guest), and
   `clusters.vps` (VPS `k3s` + initial bootstrap), plus `clusters.schema.host`
-  and the built manifests under `manifests/` deployed by Argo. Consumed lazily
-  as a flake input so a host in `zen` includes the aspect it needs.
+  and the built manifests under `manifests/` deployed by Argo. Consumed as a
+  flake input so a host in `zen` includes the aspect it needs.
 - **[zoldt/agents.nix](https://github.com/zoldt/agents.nix)** — Greenfield Den
   flake exposing the `agents` namespace (`flake.denful.agents.*`) instead of
   reusing Home Manager's `programs.*` for MCP, skills, rules, or harnesses,
@@ -38,11 +38,15 @@ flakes never import `zen`, keeping the dependency graph strictly one-way:
   future harnesses like `agents.claude-code` follow the same pattern. If a new
   agent harness or AI tool needs to be packaged, it goes in `agents.nix` (not
   `packages.nix` or `zen`). Keep mutable auth/session state in `$HOME`.
-- **[zoldt/nvim.nix](https://github.com/zoldt/nvim.nix)** — Standalone Neovim
-  configuration built with [nvf](https://github.com/NotAShelf/nvf) and Den
-  (following Den's `nvf-standalone` pattern) so `nix run github:zoldt/nvim.nix`
-  works anywhere, and also consumed as a flake input by `zen`. Do not manage
-  Neovim or agent configs via `git-sync` or a mutable dotfiles repo.
+- **[zoldt/dev.nix](https://github.com/zoldt/dev.nix)** — Public flake with
+  zero `zoldt/*` inputs owning Trent's portable
+  [nvf](https://github.com/NotAShelf/nvf) Neovim configuration (with LSPs,
+  formatters, linters, and treesitter grammars bundled in its Nix wrapper
+  closure — no Mason) and reusable project dev shells (`devShells.<system>.nix`
+  / `default`) that bundle Neovim into every shell. Exports
+  `packages.<system>.default`, `devShells.<system>.{nix,default}`, and
+  `denful.dev.{nvim,schema.conf}`. Do not manage Neovim or agent configs via
+  `git-sync` or a mutable dotfiles repo.
 - **[zoldt/packages.nix](https://github.com/zoldt/packages.nix)** — Greenfield
   Den flake for all other custom packages (non-AI/non-harness) and reusable
   custom NixOS / Home Manager aspects and options not in nixpkgs. Exports
@@ -54,8 +58,7 @@ flakes never import `zen`, keeping the dependency graph strictly one-way:
   never touches `sops-nix` internals), the encrypted `sops` files, and a
   standalone `nix run github:zoldt/secrets.nix#edit -- [file.yaml]` workflow
   that edits via `sops` in a tempfile and auto-commits, pushes a branch, and
-  opens a PR. Consumed lazily as a flake input; never commit `sops` files or
-  plaintext credentials to `zen`.
+  opens a PR. Never commit `sops` files or plaintext credentials to `zen`.
 - **[zoldt/.github](https://github.com/zoldt/.github)** — Reusable GitHub
   Actions workflows authored with
   [actions.nix](https://github.com/nialov/actions.nix) (`on.workflow_call`),
@@ -86,7 +89,9 @@ flakes never import `zen`, keeping the dependency graph strictly one-way:
   *why* in comments beside the code. Keep `README.md` as a directory/command
   map and `AGENTS.md` for rules.
 - **Names and formatting.** Use kebab-case for files, modules, aspects, and
-  options. Format with `nix fmt` (`alejandra`).
+  options. Format with `nix fmt` (`pkgs.nixfmt-tree`, official RFC 166
+  `nixfmt` with `[ whitespace ]` and `{ whitespace }`). `flake-file.formatter`
+  uses its built-in default `pkgs: pkgs.nixfmt` — do not override it.
 - **Scope and verification.** Treat docs-only requests as docs-only, keep
   rules with the component that owns them, and verify the requested outcome on
   the affected target before calling it fixed (reporting separately what was
@@ -127,7 +132,8 @@ Keep Den's four concepts distinct:
   unless a specific home doesn't fit there.
 - **Aspects** (`den.aspects.<feature>`): *what a feature does*, keeping its
   class modules (`nixos`, `darwin`, `homeManager`, etc.) together in one place
-  and composing via `includes` and `provides` (alias `_`).
+  and composing via `includes` and direct nesting (reserving `provides` for
+  cross-entity routing such as `provides.to-users.homeManager`).
 - **Policies** (`den.policies`): *how entities relate* and where content routes.
   Prefer Den's built-in policies and `den.batteries.*` (`define-user`,
   `primary-user`, `mutual-provider`, `unfree`, etc.) over custom policies.
@@ -147,16 +153,16 @@ Keep Den's four concepts distinct:
 
   ```text
   modules/
-    dendritic.nix   # flake-file + den bootstrap, core inputs, and perSystem.formatter (alejandra)
+    dendritic.nix   # flake-file + den bootstrap, core inputs, and perSystem.formatter (nixfmt-tree)
     defaults.nix    # den.default, den.schema.conf (shared vars), den.schema.* defaults
     diagrams.nix    # pure flake.diagrams via den-diagram
-    dev-shells/     # reusable devShells (e.g. nix.nix: devShells.nix / default with nixd + alejandra)
+    dev-shells/     # repo devShells (nix.nix: inherits zoldt/dev.nix, no nh)
     hosts/          # one file (or dir with hardware) per host: den.hosts.<sys>.<host> + den.aspects.<host>
     users/          # one file per user: den.users.<user> (with hosts), den.aspects.<user>, and standalone den.homes
     desktop/        # Noctalia, Hyprland, GUI apps, browsers, theming
     shell/          # fish, starship, direnv, CLI utilities
     terminal/       # terminal emulator, multiplexer, TUI tools
-    dev/            # language toolchains, git, nvim.nix integration
+    dev/            # language toolchains, git, dev.nix integration
     system/         # admin.nix (nh + fleet-admin tools), disks, preservation, hardware, audio, nix, comin, tailnet, base host secrets.nix glue
     services/       # host services and thin namespace wiring from domain flakes (clusters, agents, infra)
   ```
@@ -165,18 +171,21 @@ Keep Den's four concepts distinct:
   or `modules/nh.nix`: hosts declare themselves in `modules/hosts/`, users
   claim hosts via `den.users.<user>.hosts` (and co-locate their standalone
   `den.homes` unless there is a reason not to) in `modules/users/`, shared
-  scalar vars live in `modules/defaults.nix`, reusable dev shells live in
+  scalar vars live in `modules/defaults.nix`, the repo dev shell lives in
   `modules/dev-shells/`, and `nh` lives in `modules/system/admin.nix` (imported
   on machines where Trent administers the fleet).
-- **Declarative `flake.nix` (`flake-file`)**: Declare inputs in modules under
-  `flake-file.inputs` and regenerate `flake.nix` with `nix run .#write-flake`.
-  Never edit `flake.nix` by hand.
+- **Standard `nixpkgs` URL & declarative `flake.nix` (`flake-file`)**: Set
+  `flake-file.inputs.nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst";`
+  (leaving `agents.nix`'s `llm-agents.nix` unfollowed). Declare inputs in
+  modules under `flake-file.inputs` and regenerate `flake.nix` with
+  `nix run .#write-flake`. Leave `flake-file.formatter` at its built-in default
+  (`pkgs: pkgs.nixfmt`). Never edit `flake.nix` by hand.
 - **Flake output placement**:
   - Use **`flake.*`** (no `perSystem`) for pure, system-independent outputs
     such as `flake.diagrams`.
-  - Use **`perSystem`** for simple repo-local/reusable utilities
+  - Use **`perSystem`** for simple repo-local utilities
     (`devShells.nix` / `devShells.default` under `modules/dev-shells/`,
-    `formatter = pkgs.alejandra`, VM runners). Expose runnable scripts as
+    `formatter = pkgs.nixfmt-tree`, VM runners). Expose runnable scripts as
     `packages.<name>` directly rather than adding redundant `apps.<name>`
     wrappers. (`nh` lives in the `admin` aspect in `modules/system/admin.nix`,
     not as a flake-level utility.)
@@ -190,34 +199,41 @@ Keep Den's four concepts distinct:
     namespace merging lets `zen` extend imported aspects directly. Standalone
     non-Den use goes through `packages.<system>.*`.
   - Wire each spoke into `zen` via `flake-file.inputs` using Den's namespace
-    pattern:
+    pattern (and import `inputs.infra.flakeModules.terranix` so `zen` gets the
+    `terranix` `perSystem` `pkgs.opentofu` bridge without duplicating it):
 
     ```nix
-    imports = [ (inputs.den.namespace "agents" [ inputs.agents ]) ];
+    imports = [
+      inputs.infra.flakeModules.terranix
+      (inputs.den.namespace "infra" [ inputs.infra ])
+      (inputs.den.namespace "agents" [ inputs.agents ])
+      (inputs.den.namespace "dev" [ inputs.dev ])
+    ];
     den.schema.conf.imports = [ secrets.schema.conf ]; # when a spoke exports schema modules
-    den.aspects.trent.includes = [ agents.omp ];
+    den.aspects.trent.includes = [ agents.omp dev.nvim ];
     den.aspects.my-host.includes = [ clusters.main secrets.sops ];
     ```
 
+    Because the reusable public `devShells.nix` lives in
+    [zoldt/dev.nix](https://github.com/zoldt/dev.nix) (zero private inputs),
+    `zen` can import all 6 spoke namespaces directly at top level without
+    breaking unauthenticated external `nix develop` usage.
     Namespace-level `classes` (`<ns>.classes.*`) merge automatically into
     `den.classes` on import; namespace-level `schema` (`<ns>.schema.*`) must be
     imported explicitly into `den.schema.*`. Never expect `__functor` or
     non-context named-arg factory functions from `flake.denful.<ns>` (`namespace.nix`
     strips `__functor` on import).
   - **Empty-attrset stubbing**: During initial scaffolding, spoke flakes export
-    every planned aspect and schema module as `{ }` (and `overlays.default` as
-    `_final: _prev: { }`) so `zen` can wire namespaces, schema imports, and
-    `includes` from day one without defensive shims.
+    every planned aspect, schema module, and `flakeModules.terranix` as `{ }`
+    (and `overlays.default` as `_final: _prev: { }`) so `zen` can wire
+    namespaces, schema imports, and `includes` from day one without defensive
+    shims.
   - With `home-manager.useGlobalPkgs = true`, apply `overlays.default` on
     `nixos` only (shared automatically with Home Manager — do not duplicate
     `nixpkgs.overlays` inside `homeManager`).
   - Keep `agents.nix`'s `llm-agents` `nixpkgs` unfollowed (do not force
     `inputs.nixpkgs.follows = "nixpkgs"` on `agents.nix`) so packages hit the
     numtide binary cache.
-  - Keep private inputs (`infra.nix`, `clusters.nix`, `secrets.nix`) lazy
-    (referenced only inside host/service/stack option bodies, never forced at
-    top level) so public outputs like `devShells.nix` stay consumable without
-    private-repo credentials.
   - Never add `zen` as a flake input to any spoke repo (keep the flake
     dependency graph acyclic).
 - **No defensive shims or domain-service secrets in `zen`**: Service-specific
@@ -231,6 +247,8 @@ Keep Den's four concepts distinct:
   - Use `stateVersion = "26.11"` (via `den.default`).
   - Keep `"user"` in `den.schema.user.classes` (`[ "user" "homeManager" ]`) so
     enabling Home Manager does not drop the `user` class.
+  - Always include a `description` string on any custom `den.classes.<name>`
+    declaration (required by Den's `classSchemaType`).
   - Host-included aspects deliver Home Manager config via
     `provides.to-users.homeManager`, never top-level `homeManager`.
   - Keep `imports = [ ... ];` at the top level of a NixOS module, never inside
@@ -247,11 +265,12 @@ Keep Den's four concepts distinct:
 
 - **Repo dev shell & Nix LSP (`nixd`)**: Defined in `modules/dev-shells/nix.nix`
   (`perSystem.devShells.nix`, aliased to `devShells.default` for `nix develop`
-  inside `zen` — not installed system-wide on hosts, and without `nh`, which
-  lives in `modules/system/admin.nix`). Provides `nixd` and `alejandra` for
-  semantic Nix diagnostics, hover types, and flake/NixOS/Home Manager option
-  resolution, and can be reused in other projects via
-  `nix develop github:zoldt/zen#nix` or `inputsFrom`.
+  inside `zen` — without `nh`, which lives in `modules/system/admin.nix`),
+  inheriting `inputs.dev.devShells.${system}.nix` from
+  [zoldt/dev.nix](https://github.com/zoldt/dev.nix) (`nvim`, `nixd`, `nixfmt`,
+  `nixfmt-tree`). External or work projects reuse
+  `nix develop github:zoldt/dev.nix#nix` (or `inputsFrom`) directly so they
+  never need `zen`'s private inputs.
 - **Config graph (`den-diagram`)**: Expose pure, system-independent
   `flake.diagrams` outputs built from `den.lib.capture.captureFleet` and
   [denful/den-diagram](https://github.com/denful/den-diagram) — no shell
