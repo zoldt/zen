@@ -7,53 +7,56 @@ and related repositories.
 
 ## Scope and boundaries
 
-`zen` is the root composition flake where everything runs. It owns host
-configurations, users, home configurations, whole-system variables, and the
-thin glue aspects that connect those hosts and variables into the upstream
-flakes using Den's constructs (namespaces, aspects, attributes/pipes, and
+`zen` is the public root composition flake where everything runs. It owns
+host configurations, users, home configurations, whole-system variables, and
+the thin glue aspects that connect those hosts and variables into the domain
+flakes below using Den's constructs (namespaces, aspects, attributes/pipes, and
 policies).
 
 The domain flakes below act as flake inputs to `zen` and hold stable logic
-that rarely changes; keep domain logic there rather than in `zen`:
+that rarely changes; keep domain logic there rather than in `zen`. Spoke
+flakes never import `zen`, keeping the dependency graph strictly one-way:
 
-- **`zoldt/infra.nix`** *(planned, from scratch)* — Terraform / OpenTofu
-  infrastructure managed through [terranix](https://terranix.org), consumed as
-  a flake input and run from `zen` (wiring host data and whole-system
-  variables via Den constructs such as custom classes, `den.schema.conf`,
-  `den.attributes`, and `policy.instantiate`).
+- **[zoldt/infra.nix](https://github.com/zoldt/infra.nix)** *(private)* —
+  Terraform / OpenTofu infrastructure managed through
+  [terranix](https://terranix.org), consumed lazily as a flake input and run
+  from `zen` (wiring host data and whole-system variables via Den constructs
+  such as custom classes, `den.schema.conf`, `den.attributes`, and
+  `policy.instantiate`).
 - **[zoldt/clusters.nix](https://github.com/zoldt/clusters.nix)** — Kubernetes
   cluster modules, including `k3s` and its initial configuration, a MicroVM
   configuration that wraps the bare-metal cluster config, and the built
   manifests that Argo deploys. Consumed as a flake input so a host in `zen`
-  can include either the bare-metal module or the MicroVM-wrapped module to
+  can include either the bare-metal aspect or the MicroVM-wrapped aspect to
   support both bare-metal and virtualized clusters.
-- **[zoldt/agents.nix](https://github.com/zoldt/agents.nix)** — AI agent
-  harnesses, AI tools, standalone runnable agent packages
-  (`nix run github:zoldt/agents.nix#<agent>` so agents can run anywhere), and
-  server-side agent services. If a new agent harness or AI tool needs to be
-  packaged, it goes in `agents.nix` (not `packages.nix` or `zen`). Consumed as
-  a flake input; currently exports overlays plus `modules.homeManager` and
-  `modules.nixos` (to be refactored to standalone runnable wrappers and Den
-  aspects, keeping mutable auth/session state in `$HOME`). Consume those from
-  `zen` rather than duplicating them here.
-- **`zoldt/nvim.nix`** *(planned, standalone `nvf`)* — Standalone Neovim
-  configuration built with [nvf](https://github.com/NotAShelf/nvf) (following
-  Den's `nvf-standalone` pattern) so `nix run github:zoldt/nvim.nix` works
-  anywhere, and also consumed as a flake input by `zen`. Do not manage Neovim
-  or agent configs via `git-sync` or a mutable dotfiles repo.
-- **[zoldt/packages.nix](https://github.com/zoldt/packages.nix)** — All other
-  custom packages (non-AI/non-harness) and custom NixOS / Home Manager modules
-  and options not in nixpkgs. Consumed as a flake input; currently exports
-  `overlays.default`, `homeModules`, and `nixosModules` (eventually to be
-  refactored to Den aspects). Put new non-AI packages and reusable module
-  options there, not here.
-- **[zoldt/secrets.nix](https://github.com/zoldt/secrets.nix)** — Standalone
-  secrets repository holding both the `sops-nix` wiring (`modules.nixos.default`
-  with `zoldt.secrets.sopsFile` and `modules.homeManager.default` with
-  `zoldt.secrets.ageKeyCommand`) and the encrypted `sops` files, plus a
-  standalone `nix run github:zoldt/secrets.nix#edit -- [file.yaml]` workflow
-  that edits via `sops` in a tempfile and auto-commits, pushes a branch, and
-  opens a PR. Never commit `sops` files or plaintext credentials to `zen`.
+- **[zoldt/agents.nix](https://github.com/zoldt/agents.nix)** — Greenfield Den
+  flake exporting Den aspects (`den.namespace`), standalone runnable agent
+  packages (`nix run github:zoldt/agents.nix#<agent>` so agents can run
+  anywhere), AI tool packages and `overlays.default`, global agent rules and
+  skills, and server-side agent services. If a new agent harness or AI tool
+  needs to be packaged, it goes in `agents.nix` (not `packages.nix` or `zen`).
+  Keep mutable auth/session state in `$HOME`.
+- **[zoldt/nvim.nix](https://github.com/zoldt/nvim.nix)** — Standalone Neovim
+  configuration built with [nvf](https://github.com/NotAShelf/nvf) and Den
+  (following Den's `nvf-standalone` pattern) so `nix run github:zoldt/nvim.nix`
+  works anywhere, and also consumed as a flake input by `zen`. Do not manage
+  Neovim or agent configs via `git-sync` or a mutable dotfiles repo.
+- **[zoldt/packages.nix](https://github.com/zoldt/packages.nix)** — Greenfield
+  Den flake for all other custom packages (non-AI/non-harness) and reusable
+  custom NixOS / Home Manager modules and options not in nixpkgs. Exports
+  `overlays.default`, `packages.*`, and Den aspects (`den.namespace`). Put new
+  non-AI packages and reusable module options there, not here.
+- **[zoldt/secrets.nix](https://github.com/zoldt/secrets.nix)** *(private)* —
+  Standalone private secrets repository holding base `sops-nix` Den aspects,
+  the encrypted `sops` files, and a standalone
+  `nix run github:zoldt/secrets.nix#edit -- [file.yaml]` workflow that edits
+  via `sops` in a tempfile and auto-commits, pushes a branch, and opens a PR.
+  Consumed lazily as a flake input; never commit `sops` files or plaintext
+  credentials to `zen`.
+- **[zoldt/.github](https://github.com/zoldt/.github)** — Reusable GitHub
+  Actions workflows authored with
+  [actions.nix](https://github.com/nialov/actions.nix) (`on.workflow_call`),
+  pinned by commit SHA and called across all `zoldt/*` repos.
 
 ## Core principles
 
@@ -70,6 +73,12 @@ that rarely changes; keep domain logic there rather than in `zen`:
   flake output (`flake.*` + `nix eval --raw`) or direct runnable package
   (`packages.<name>`) already fits. When nothing upstream fits, briefly state
   what docs or exports you checked and why before writing custom code.
+- **Documentation layers.** Universal rules live in Trent's global agent rules
+  (moving into `zoldt/agents.nix`), with the short fallback summary above for
+  unwrapped or remote sessions. `zen` owns the whole-fleet architecture and
+  composition philosophy. Each spoke repo keeps a short, self-contained
+  `AGENTS.md` covering only its own boundary, exported contract, layout, and
+  checks — do not copy or sync prose across repos.
 - **Code is the docs.** Don't restate what configuration does in prose. Put
   *why* in comments beside the code. Keep `README.md` as a directory/command
   map and `AGENTS.md` for rules.
@@ -167,15 +176,26 @@ Keep Den's four concepts distinct:
   - Use **Den aspect output classes** (`den.aspects.<feature>.packages` /
     `.devShells`) only when individual feature aspects need to contribute
     packages or dev tools dynamically.
-- **Composing domain flakes**: Pull `infra.nix`, `clusters.nix`, `agents.nix`,
-  `nvim.nix`, `packages.nix`, and `secrets.nix` in as `flake-file.inputs` and
-  run everything from `zen`. Keep reusable domain logic in those flakes; keep
-  `zen` to host/user/home declarations, whole-system scalar variables
-  (`den.schema.conf`), multi-producer pools (`den.attributes`), and the glue
-  aspects/namespaces (`inputs.den.namespace`) that plug them together. Keep
-  private inputs lazy (referenced only inside host/service option bodies, not
-  forced at top level) so reusable outputs like `devShells` stay consumable
-  without private-repo credentials.
+- **Consuming spoke flakes**:
+  - Pull `infra.nix`, `clusters.nix`, `agents.nix`, `nvim.nix`, `packages.nix`,
+    and `secrets.nix` in as `flake-file.inputs` and consume their published
+    Den namespaces via `inputs.den.namespace "<name>" [ inputs.<name> ]`. Keep
+    reusable domain logic in those flakes; keep `zen` to host/user/home
+    declarations, whole-system scalar variables (`den.schema.conf`),
+    multi-producer pools (`den.attributes`), and the glue aspects/namespaces
+    that plug them together.
+  - With `home-manager.useGlobalPkgs = true`, apply `overlays.default` on
+    `nixos` only (shared automatically with Home Manager — do not duplicate
+    `nixpkgs.overlays` inside `homeManager`).
+  - Keep `agents.nix`'s `llm-agents` `nixpkgs` unfollowed (do not force
+    `inputs.nixpkgs.follows = "nixpkgs"` on `agents.nix`) so packages hit the
+    numtide binary cache.
+  - Keep private inputs (`infra.nix`, `secrets.nix`) lazy (referenced only
+    inside host/service/stack option bodies, never forced at top level) so
+    public outputs like `devShells.nix` stay consumable without private-repo
+    credentials.
+  - Never add `zen` as a flake input to any spoke repo (keep the flake
+    dependency graph acyclic).
 - **No defensive shims or domain-service secrets in `zen`**: Service-specific
   `sops.secrets` declarations (such as `paseo-api-token` for `agents.nix`)
   and reusable domain aspects (`clusters`, `agents`, `infra`, `packages`)
@@ -183,22 +203,6 @@ Keep Den's four concepts distinct:
   flake does not yet export what `zen` needs, export it from that domain
   flake (or track the dependency) rather than writing defensive
   `lib.optional` existence-check shims in `zen`.
-- **Interim consumption of `agents.nix` and `packages.nix`**:
-  - With `home-manager.useGlobalPkgs = true`, apply `overlays.default` on
-    `nixos` only (shared automatically with Home Manager — do not duplicate
-    `nixpkgs.overlays` inside `homeManager`).
-  - **`agents.nix`**: Do **not** force `inputs.nixpkgs.follows = "nixpkgs"` on
-    `agents.nix` (its `llm-agents` pin intentionally stays unfollowed so
-    packages hit the numtide binary cache). It exports `overlays.default` and
-    named modules
-    (`modules.homeManager.{ai,claude,pi,paseo,hermes-desktop,magpie-cli,magpie-desktop}`
-    and `modules.nixos.{hermes,honcho,magpie,paseo}`), not `.default`.
-  - **`packages.nix`**: Exports `overlays.default`, `homeModules.default` (and
-    per-package modules), and `nixosModules.default` (and per-package
-    modules).
-  - Import their NixOS / Home Manager modules inside the matching Den aspect
-    class (`nixos` / `provides.to-users.homeManager`) until those repos are
-    refactored into Den aspects.
 - **Den & NixOS gotchas**:
   - Use `stateVersion = "26.11"` (via `den.default`).
   - Keep `"user"` in `den.schema.user.classes` (`[ "user" "homeManager" ]`) so
@@ -207,9 +211,8 @@ Keep Den's four concepts distinct:
     `provides.to-users.homeManager`, never top-level `homeManager`.
   - Keep `imports = [ ... ];` at the top level of a NixOS module, never inside
     `lib.mkMerge`.
-  - Consume `zoldt/secrets.nix`'s `modules.nixos.default`
-    (`zoldt.secrets.sopsFile`) and `modules.homeManager.default`
-    (`zoldt.secrets.ageKeyCommand`). Never evaluate an unset `sops` option like
+  - Consume `zoldt/secrets.nix`'s published Den aspects for base `sops-nix`
+    wiring. Never evaluate an unset `sops` option like
     `config.sops.defaultSopsFile != null`; gate on `inputs ? secrets` or
     `options.sops.defaultSopsFile.isDefined` in a separate module from
     `imports`.
@@ -254,6 +257,8 @@ Keep Den's four concepts distinct:
     `config.system.build.toplevel.drvPath` before and after; explain any
     difference with `nix-diff`.
   - Run `nix eval --raw .#diagrams.summary` (and `.#diagrams.<host>-summary`) when changing aspects, includes, or policies to verify the resolved topology.
+  - Call reusable CI workflows from [zoldt/.github](https://github.com/zoldt/.github)
+    pinned by commit SHA instead of duplicating workflow YAML across repos.
 - **Landing changes**: Once the repo is initialized, land changes on `main` via
   pull requests on topic branches rather than pushing directly to `main`. Ask
   before switching a machine unless the owner requested it.

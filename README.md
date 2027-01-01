@@ -19,12 +19,13 @@ that wire them into the domain flakes below (each consumed as a flake input):
 
 | Repository | Owns | Integration with `zen` |
 | --- | --- | --- |
-| `zoldt/infra.nix` *(planned)* | Terraform / OpenTofu infrastructure via [terranix](https://terranix.org) | Flake input run from `zen`; wired with host data and system variables via Den |
-| [zoldt/clusters.nix](https://github.com/zoldt/clusters.nix) | Kubernetes cluster modules (`k3s` + initial config), a MicroVM wrapper around the bare-metal config, and built manifests deployed by Argo | Flake input; included by hosts in `zen` to run either bare-metal or virtualized clusters |
-| [zoldt/agents.nix](https://github.com/zoldt/agents.nix) | Standalone runnable agent packages (`nix run github:zoldt/agents.nix#<agent>`), AI tools, setups, and server modules | Flake input; consumed today via overlays + `modules.homeManager` / `modules.nixos`; moving to standalone wrappers + Den aspects |
-| `zoldt/nvim.nix` *(planned)* | Standalone `nvf` Neovim flake (`nix run github:zoldt/nvim.nix`) | Flake input; portable standalone package also consumed by `zen` |
-| [zoldt/packages.nix](https://github.com/zoldt/packages.nix) | Other custom packages (non-AI) and custom NixOS / Home Manager modules & options | Flake input; consumed today via `overlays.default` + `homeModules` / `nixosModules`; will refactor to Den aspects |
-| [zoldt/secrets.nix](https://github.com/zoldt/secrets.nix) | Standalone `sops-nix` wiring, encrypted secrets, and `nix run github:zoldt/secrets.nix#edit` | Flake input; secrets never live in `zen` |
+| [zoldt/infra.nix](https://github.com/zoldt/infra.nix) *(private)* | Terraform / OpenTofu infrastructure via [terranix](https://terranix.org) | Private flake input (kept lazy) run from `zen`; wired with host data and system variables via Den |
+| [zoldt/clusters.nix](https://github.com/zoldt/clusters.nix) | Kubernetes cluster modules (`k3s` + initial config), a MicroVM wrapper around the bare-metal config, and built manifests deployed by Argo | Flake input; Den aspects included by hosts in `zen` to run either bare-metal or virtualized clusters |
+| [zoldt/agents.nix](https://github.com/zoldt/agents.nix) | Den flake for AI harnesses, AI tools/overlay, global agent rules and skills, standalone runnable agent packages (`nix run github:zoldt/agents.nix#<agent>`), and server-side agent services | Flake input exporting Den aspects (`den.namespace`), runnable agent wrappers, and `overlays.default` |
+| [zoldt/nvim.nix](https://github.com/zoldt/nvim.nix) | Standalone `nvf` Neovim flake (`nix run github:zoldt/nvim.nix`) | Flake input exporting a portable standalone package and Den aspects (`den.namespace`) |
+| [zoldt/packages.nix](https://github.com/zoldt/packages.nix) | Den flake for non-AI custom packages and reusable NixOS / Home Manager modules & options | Flake input exporting `overlays.default` / `packages.*` and Den aspects (`den.namespace`) |
+| [zoldt/secrets.nix](https://github.com/zoldt/secrets.nix) *(private)* | Base `sops-nix` Den aspects, encrypted `sops` files, and `nix run github:zoldt/secrets.nix#edit -- [file.yaml]` | Private flake input (kept lazy); secrets never live in `zen` |
+| [zoldt/.github](https://github.com/zoldt/.github) | Reusable GitHub Actions workflows authored with [actions.nix](https://github.com/nialov/actions.nix) (`on.workflow_call`) | Called across all `zoldt/*` repos, pinned by commit SHA |
 
 ## Planned layout and commands
 
