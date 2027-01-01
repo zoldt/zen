@@ -7,27 +7,39 @@ and related repositories.
 
 ## Scope and boundaries
 
-`zen` owns host configurations, users, and home configurations. Keep unrelated concerns in
-their own repositories:
+`zen` is the root composition flake where everything runs. It owns host
+configurations, users, home configurations, whole-system variables, and the
+thin glue aspects that connect those hosts and variables into the upstream
+flakes using Den's constructs (namespaces, aspects, attributes/pipes, and
+policies).
 
+The domain flakes below act as flake inputs to `zen` and hold stable logic
+that rarely changes; keep domain logic there rather than in `zen`:
+
+- **`zoldt/infra.nix`** *(planned, from scratch)* — Terraform / OpenTofu
+  infrastructure managed through [terranix](https://terranix.org), consumed as
+  a flake input and run from `zen` (wiring host data and whole-system
+  variables via Den constructs such as custom classes, `den.attributes`, and
+  `policy.instantiate`).
 - **[zoldt/clusters.nix](https://github.com/zoldt/clusters.nix)** — Kubernetes
   cluster modules, including `k3s` and its initial configuration, a MicroVM
   configuration that wraps the bare-metal cluster config, and the built
-  manifests that Argo deploys. Host configs live in `zen`, and a host in `zen`
+  manifests that Argo deploys. Consumed as a flake input so a host in `zen`
   can include either the bare-metal module or the MicroVM-wrapped module to
   support both bare-metal and virtualized clusters.
 - **[zoldt/agents.nix](https://github.com/zoldt/agents.nix)** — AI agent
   harnesses, AI tools, setups, and services. If a new agent harness or AI tool
   needs to be packaged, it goes in `agents.nix` (not `packages.nix` or `zen`).
-  Currently exports overlays plus `modules.homeManager` and `modules.nixos`
-  (eventually to be refactored to Den aspects). Consume those modules from Den
-  aspects rather than duplicating them here.
+  Consumed as a flake input; currently exports overlays plus
+  `modules.homeManager` and `modules.nixos` (eventually to be refactored to
+  Den aspects). Consume those modules from Den aspects rather than duplicating
+  them here.
 - **[zoldt/packages.nix](https://github.com/zoldt/packages.nix)** — All other
   custom packages (non-AI/non-harness) and custom NixOS / Home Manager modules
-  and options not in nixpkgs. Currently exports `overlays.default`,
-  `homeModules`, and `nixosModules` (eventually to be refactored to Den
-  aspects). Put new non-AI packages and reusable module options there, not
-  here.
+  and options not in nixpkgs. Consumed as a flake input; currently exports
+  `overlays.default`, `homeModules`, and `nixosModules` (eventually to be
+  refactored to Den aspects). Put new non-AI packages and reusable module
+  options there, not here.
 - **Secrets (external secrets repo, TBD)** — Secrets do not go in `zen`; they
   belong in the external secrets repository (including `sops-nix` secrets,
   exact repo TBD). Never commit `sops` files or plaintext credentials to `zen`.
@@ -90,6 +102,11 @@ Keep Den's four concepts distinct:
 - **Declarative `flake.nix` (`flake-file`)**: Declare inputs in modules under
   `flake-file.inputs` and regenerate `flake.nix` with `nix run .#write-flake`.
   Never edit `flake.nix` by hand.
+- **Composing domain flakes**: Pull `infra.nix`, `clusters.nix`, `agents.nix`,
+  and `packages.nix` in as `flake-file.inputs` and run everything from `zen`.
+  Keep reusable domain logic in those flakes; keep `zen` to host/user/home
+  declarations, whole-system variables (`den.attributes`), and the glue
+  aspects/namespaces (`inputs.den.namespace`) that plug them together.
 - **Interim consumption of `agents.nix` and `packages.nix`**: Apply their
   overlays (`overlays.default`) and import their exported Home Manager / NixOS
   modules inside the appropriate Den aspect class block (`homeManager` /

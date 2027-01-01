@@ -12,14 +12,16 @@ agent tooling.
 
 ## Related repositories
 
-`zen` owns host configurations, users, and home configurations. Everything else lives in its
-own repository:
+`zen` is the root flake where everything runs. It holds host configurations,
+users, home configurations, whole-system variables, and the Den glue aspects
+that wire them into the domain flakes below (each consumed as a flake input):
 
 | Repository | Owns | Integration with `zen` |
 | --- | --- | --- |
-| [zoldt/clusters.nix](https://github.com/zoldt/clusters.nix) | Kubernetes cluster modules (`k3s` + initial config), a MicroVM wrapper around the bare-metal config, and built manifests deployed by Argo | Included by hosts in `zen` to run either bare-metal or virtualized clusters |
-| [zoldt/agents.nix](https://github.com/zoldt/agents.nix) | AI agent harnesses, AI tools, setups, and services | Consumed today via overlays + `modules.homeManager` / `modules.nixos`; will refactor to Den aspects |
-| [zoldt/packages.nix](https://github.com/zoldt/packages.nix) | Other custom packages (non-AI) and custom NixOS / Home Manager modules & options | Consumed today via `overlays.default` + `homeModules` / `nixosModules`; will refactor to Den aspects |
+| `zoldt/infra.nix` *(planned)* | Terraform / OpenTofu infrastructure via [terranix](https://terranix.org) | Flake input run from `zen`; wired with host data and system variables via Den |
+| [zoldt/clusters.nix](https://github.com/zoldt/clusters.nix) | Kubernetes cluster modules (`k3s` + initial config), a MicroVM wrapper around the bare-metal config, and built manifests deployed by Argo | Flake input; included by hosts in `zen` to run either bare-metal or virtualized clusters |
+| [zoldt/agents.nix](https://github.com/zoldt/agents.nix) | AI agent harnesses, AI tools, setups, and services | Flake input; consumed today via overlays + `modules.homeManager` / `modules.nixos`; will refactor to Den aspects |
+| [zoldt/packages.nix](https://github.com/zoldt/packages.nix) | Other custom packages (non-AI) and custom NixOS / Home Manager modules & options | Flake input; consumed today via `overlays.default` + `homeModules` / `nixosModules`; will refactor to Den aspects |
 | External secrets repo *(TBD)* | Secrets (`sops-nix`) | Secrets live outside `zen` and are never committed here |
 
 ## Planned layout and commands
