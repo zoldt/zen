@@ -95,12 +95,16 @@ repo's MCP servers (`.mcp.json`) or upstream docs:
 
 Keep Den's four concepts distinct:
 
-- **Entities & shared scalar variables** (`den.hosts`, `den.homes`, hosted
-  `users`, and `den.schema.conf`): *what exists* and its per-entity data.
-  Declare shared single-valued whole-system variables (like `base-url` or
-  `tailnet`) as typed options on `den.schema.conf` (inherited by every `host`,
-  `user`, and `home` as scalar fields such as `host.base-url`), and per-kind
-  defaults/options on `den.schema.<kind>`.
+- **Entities & shared scalar variables** (`den.hosts`, `den.users`, `den.homes`,
+  and `den.schema.conf`): *what exists* and its per-entity data. Declare shared
+  single-valued whole-system variables (like `base-url` or `tailnet`) as typed
+  options on `den.schema.conf` inside `modules/defaults.nix` (inherited by every
+  `host`, `user`, and `home` as scalar fields such as `host.base-url`), and
+  per-kind defaults/options on `den.schema.<kind>`. Assign users to hosts from
+  the user's side via `den.users.<user>.hosts` (host names,
+  `den.lib.cond.always`, or conditions/predicates), and define a user's
+  standalone `den.homes` alongside their user file in `modules/users/<user>.nix`
+  unless a specific home doesn't fit there.
 - **Aspects** (`den.aspects.<feature>`): *what a feature does*, keeping its
   class modules (`nixos`, `darwin`, `homeManager`, etc.) together in one place
   and composing via `includes` and `provides` (alias `_`).
@@ -117,6 +121,33 @@ Keep Den's four concepts distinct:
 - **Auto-discovery (`import-tree`)**: Every `.nix` file under `modules/` is
   imported automatically. Prefix helper files or directories that are imported
   explicitly with `_` so `import-tree` skips them.
+- **Module layout**: Keep repo-wide flake and Den wiring flat in `modules/`;
+  put all actual implementation details (hosts, users, homes, settings,
+  packages, feature devshells, and aspects) in the domain directory that
+  applies:
+
+  ```text
+  modules/
+    dendritic.nix   # flake-file + den bootstrap and core inputs
+    defaults.nix    # den.default, den.schema.conf (shared vars), den.schema.* defaults
+    dev-shell.nix   # repo-local devShells.default (nixd, alejandra, nh) and formatter
+    diagrams.nix    # pure flake.diagrams via den-diagram
+    nh.nix          # perSystem.packages via den.lib.nh.denPackages
+    hosts/          # one file (or dir with hardware) per host: den.hosts.<sys>.<host> + den.aspects.<host>
+    users/          # one file per user: den.users.<user> (with hosts), den.aspects.<user>, and standalone den.homes
+    desktop/        # Noctalia, Hyprland, GUI apps, browsers, theming
+    shell/          # fish, starship, direnv, CLI utilities
+    terminal/       # terminal emulator, multiplexer, TUI tools
+    dev/            # language toolchains, git, nvim.nix integration, feature devshells
+    system/         # disks, preservation, hardware, audio, nix, comin, tailnet, base host sops
+    services/       # host services and thin namespace wiring from domain flakes (clusters, agents, infra)
+  ```
+
+  No separate `modules/hosts.nix` or `modules/vars.nix`: hosts declare
+  themselves in `modules/hosts/`, users claim hosts via
+  `den.users.<user>.hosts` (and co-locate their standalone `den.homes`
+  unless there is a reason not to) in `modules/users/`, and shared scalar
+  vars live in `modules/defaults.nix`.
 - **Declarative `flake.nix` (`flake-file`)**: Declare inputs in modules under
   `flake-file.inputs` and regenerate `flake.nix` with `nix run .#write-flake`.
   Never edit `flake.nix` by hand.
@@ -136,6 +167,13 @@ Keep Den's four concepts distinct:
   host/user/home declarations, whole-system scalar variables
   (`den.schema.conf`), multi-producer pools (`den.attributes`), and the glue
   aspects/namespaces (`inputs.den.namespace`) that plug them together.
+- **No defensive shims or domain-service secrets in `zen`**: Service-specific
+  `sops.secrets` declarations (such as `paseo-api-token` for `agents.nix`)
+  and reusable domain aspects (`clusters`, `agents`, `infra`, `packages`)
+  belong in the owning domain flake, not wrapped inside `zen`. If a domain
+  flake does not yet export what `zen` needs, export it from that domain
+  flake (or track the dependency) rather than writing defensive
+  `lib.optional` existence-check shims in `zen`.
 - **Interim consumption of `agents.nix` and `packages.nix`**:
   - With `home-manager.useGlobalPkgs = true`, apply `overlays.default` on
     `nixos` only (shared automatically with Home Manager — do not duplicate
