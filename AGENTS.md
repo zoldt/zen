@@ -87,6 +87,10 @@ flakes never import `zen`, keeping the dependency graph strictly one-way:
   map and `AGENTS.md` for rules.
 - **Names and formatting.** Use kebab-case for files, modules, aspects, and
   options. Format with `nix fmt` (`alejandra`).
+- **Scope and verification.** Treat docs-only requests as docs-only, keep
+  rules with the component that owns them, and verify the requested outcome on
+  the affected target before calling it fixed (reporting separately what was
+  edited, checked, and activated).
 
 ## Den conventions
 
