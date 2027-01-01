@@ -17,15 +17,27 @@ agent tooling.
 users, home configurations, whole-system variables, and the Den glue aspects
 that wire them into the domain flakes below (each consumed as a flake input):
 
-| Repository | Owns | Integration with `zen` |
+| Repository | Exports | Integration with `zen` |
 | --- | --- | --- |
-| [zoldt/infra.nix](https://github.com/zoldt/infra.nix) *(private)* | Terraform / OpenTofu infrastructure via [terranix](https://terranix.org) | Private flake input (kept lazy) run from `zen`; wired with host data and system variables via Den |
-| [zoldt/clusters.nix](https://github.com/zoldt/clusters.nix) *(private)* | Kubernetes cluster modules (`k3s` + initial config), a MicroVM wrapper around the bare-metal config, and built manifests deployed by Argo | Private flake input (kept lazy); Den aspects included by hosts in `zen` to run either bare-metal or virtualized clusters |
-| [zoldt/agents.nix](https://github.com/zoldt/agents.nix) | Den flake for AI harnesses, AI tools/overlay, global agent rules and skills, standalone runnable agent packages (`nix run github:zoldt/agents.nix#<agent>`), and server-side agent services | Flake input exporting Den aspects (`den.namespace`), runnable agent wrappers, and `overlays.default` |
-| [zoldt/nvim.nix](https://github.com/zoldt/nvim.nix) | Standalone `nvf` Neovim flake (`nix run github:zoldt/nvim.nix`) | Flake input exporting a portable standalone package and Den aspects (`den.namespace`) |
-| [zoldt/packages.nix](https://github.com/zoldt/packages.nix) | Den flake for non-AI custom packages and reusable NixOS / Home Manager modules & options | Flake input exporting `overlays.default` / `packages.*` and Den aspects (`den.namespace`) |
-| [zoldt/secrets.nix](https://github.com/zoldt/secrets.nix) *(private)* | Base `sops-nix` Den aspects, encrypted `sops` files, and `nix run github:zoldt/secrets.nix#edit -- [file.yaml]` | Private flake input (kept lazy); secrets never live in `zen` |
-| [zoldt/.github](https://github.com/zoldt/.github) | Reusable GitHub Actions workflows authored with [actions.nix](https://github.com/nialov/actions.nix) (`on.workflow_call`) | Called across all `zoldt/*` repos, pinned by commit SHA |
+| [zoldt/infra.nix](https://github.com/zoldt/infra.nix) *(private)* | `denful.infra.{classes.terranix,terranix,schema.conf,stacks}`, `devShells.<system>.default` | Private flake input (kept lazy) run from `zen`; wired with host data and system variables via Den |
+| [zoldt/clusters.nix](https://github.com/zoldt/clusters.nix) *(private)* | `denful.clusters.{main,main-vm,vps,schema.host}`, `manifests/` | Private flake input (kept lazy); Den aspects included by hosts in `zen` (`clusters.main-vm` wraps `clusters.main` in a MicroVM) |
+| [zoldt/agents.nix](https://github.com/zoldt/agents.nix) | `denful.agents.{omp,rules,skills,mcp,schema.conf}`, `packages.<system>.omp`, `overlays.default` | Flake input; `omp` wired first (future harnesses like `agents.claude-code` follow the same pattern), no Home Manager `programs.*` reuse |
+| [zoldt/nvim.nix](https://github.com/zoldt/nvim.nix) | `packages.<system>.default`, `denful.nvim.default` | Flake input exporting a portable standalone package and Den aspect |
+| [zoldt/packages.nix](https://github.com/zoldt/packages.nix) | `packages.<system>.*`, `overlays.default`, `denful.packages.{overlay,schema.conf,<feature>}` | Flake input for non-AI custom packages and reusable NixOS / Home Manager Den aspects |
+| [zoldt/secrets.nix](https://github.com/zoldt/secrets.nix) *(private)* | `denful.secrets.{schema.conf,sops}`, `packages.<system>.edit` | Private flake input (kept lazy); entity unlock options and `sops-nix` encapsulated outside `zen` |
+| [zoldt/.github](https://github.com/zoldt/.github) | Reusable `on.workflow_call` workflows in `.github/workflows/*.yml`, `packages.<system>.render-workflows`, `checks.<system>.actions` | Called across all `zoldt/*` repos, pinned by commit SHA |
+
+## Exports
+
+Once initialized from Den's `default` template, `zen` exposes:
+
+| Output | Initial stub | Purpose |
+| --- | --- | --- |
+| `nixosConfigurations.<host>` | *(per host)* | NixOS host configurations |
+| `homeConfigurations.<home>` | *(when declared)* | Standalone Home Manager configurations |
+| `devShells.<system>.nix` (aliased to `devShells.<system>.default`) | `nixd`, `alejandra` | Reusable Nix dev shell (`nix develop github:zoldt/zen#nix` or `inputsFrom`) |
+| `diagrams.*` | `summary`, `<host>-summary`, `scope-topology` | Pure system-independent `den-diagram` outputs |
+| `formatter.<system>` | `pkgs.alejandra` | Flake formatter |
 
 ## Planned layout and commands
 
