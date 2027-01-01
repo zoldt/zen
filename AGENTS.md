@@ -47,9 +47,13 @@ that rarely changes; keep domain logic there rather than in `zen`:
   `overlays.default`, `homeModules`, and `nixosModules` (eventually to be
   refactored to Den aspects). Put new non-AI packages and reusable module
   options there, not here.
-- **Secrets (external secrets repo, TBD)** — Secrets do not go in `zen`; they
-  belong in the external secrets repository (including `sops-nix` secrets,
-  exact repo TBD). Never commit `sops` files or plaintext credentials to `zen`.
+- **[zoldt/secrets.nix](https://github.com/zoldt/secrets.nix)** — Standalone
+  secrets repository holding both the `sops-nix` wiring (`modules.nixos.default`
+  with `zoldt.secrets.sopsFile` and `modules.homeManager.default` with
+  `zoldt.secrets.ageKeyCommand`) and the encrypted `sops` files, plus a
+  standalone `nix run github:zoldt/secrets.nix#edit -- [file.yaml]` workflow
+  that edits via `sops` in a tempfile and auto-commits, pushes a branch, and
+  opens a PR. Never commit `sops` files or plaintext credentials to `zen`.
 
 ## Core principles
 
@@ -123,50 +127,55 @@ Keep Den's four concepts distinct:
   explicitly with `_` so `import-tree` skips them.
 - **Module layout**: Keep repo-wide flake and Den wiring flat in `modules/`;
   put all actual implementation details (hosts, users, homes, settings,
-  packages, feature devshells, and aspects) in the domain directory that
-  applies:
+  packages, dev shells, and aspects) in the domain directory that applies:
 
   ```text
   modules/
-    dendritic.nix   # flake-file + den bootstrap and core inputs
+    dendritic.nix   # flake-file + den bootstrap, core inputs, and perSystem.formatter (alejandra)
     defaults.nix    # den.default, den.schema.conf (shared vars), den.schema.* defaults
-    dev-shell.nix   # repo-local devShells.default (nixd, alejandra, nh) and formatter
     diagrams.nix    # pure flake.diagrams via den-diagram
-    nh.nix          # perSystem.packages via den.lib.nh.denPackages
+    dev-shells/     # reusable devShells (e.g. nix.nix: devShells.nix / default with nixd + alejandra)
     hosts/          # one file (or dir with hardware) per host: den.hosts.<sys>.<host> + den.aspects.<host>
     users/          # one file per user: den.users.<user> (with hosts), den.aspects.<user>, and standalone den.homes
     desktop/        # Noctalia, Hyprland, GUI apps, browsers, theming
     shell/          # fish, starship, direnv, CLI utilities
     terminal/       # terminal emulator, multiplexer, TUI tools
-    dev/            # language toolchains, git, nvim.nix integration, feature devshells
-    system/         # disks, preservation, hardware, audio, nix, comin, tailnet, base host sops
+    dev/            # language toolchains, git, nvim.nix integration
+    system/         # admin.nix (nh + fleet-admin tools), disks, preservation, hardware, audio, nix, comin, tailnet, base host secrets.nix glue
     services/       # host services and thin namespace wiring from domain flakes (clusters, agents, infra)
   ```
 
-  No separate `modules/hosts.nix` or `modules/vars.nix`: hosts declare
-  themselves in `modules/hosts/`, users claim hosts via
-  `den.users.<user>.hosts` (and co-locate their standalone `den.homes`
-  unless there is a reason not to) in `modules/users/`, and shared scalar
-  vars live in `modules/defaults.nix`.
+  No separate `modules/hosts.nix`, `modules/vars.nix`, `modules/dev-shell.nix`,
+  or `modules/nh.nix`: hosts declare themselves in `modules/hosts/`, users
+  claim hosts via `den.users.<user>.hosts` (and co-locate their standalone
+  `den.homes` unless there is a reason not to) in `modules/users/`, shared
+  scalar vars live in `modules/defaults.nix`, reusable dev shells live in
+  `modules/dev-shells/`, and `nh` lives in `modules/system/admin.nix` (imported
+  on machines where Trent administers the fleet).
 - **Declarative `flake.nix` (`flake-file`)**: Declare inputs in modules under
   `flake-file.inputs` and regenerate `flake.nix` with `nix run .#write-flake`.
   Never edit `flake.nix` by hand.
 - **Flake output placement**:
   - Use **`flake.*`** (no `perSystem`) for pure, system-independent outputs
     such as `flake.diagrams`.
-  - Use **`perSystem`** for simple repo-local utilities (`devShells.default`
-    for running `nix develop` in this repo, `formatter = pkgs.alejandra`,
-    `nh` packages, VM runners). Expose runnable scripts as `packages.<name>`
-    directly rather than adding redundant `apps.<name>` wrappers.
+  - Use **`perSystem`** for simple repo-local/reusable utilities
+    (`devShells.nix` / `devShells.default` under `modules/dev-shells/`,
+    `formatter = pkgs.alejandra`, VM runners). Expose runnable scripts as
+    `packages.<name>` directly rather than adding redundant `apps.<name>`
+    wrappers. (`nh` lives in the `admin` aspect in `modules/system/admin.nix`,
+    not as a flake-level utility.)
   - Use **Den aspect output classes** (`den.aspects.<feature>.packages` /
     `.devShells`) only when individual feature aspects need to contribute
     packages or dev tools dynamically.
 - **Composing domain flakes**: Pull `infra.nix`, `clusters.nix`, `agents.nix`,
-  `nvim.nix`, and `packages.nix` in as `flake-file.inputs` and run everything
-  from `zen`. Keep reusable domain logic in those flakes; keep `zen` to
-  host/user/home declarations, whole-system scalar variables
+  `nvim.nix`, `packages.nix`, and `secrets.nix` in as `flake-file.inputs` and
+  run everything from `zen`. Keep reusable domain logic in those flakes; keep
+  `zen` to host/user/home declarations, whole-system scalar variables
   (`den.schema.conf`), multi-producer pools (`den.attributes`), and the glue
-  aspects/namespaces (`inputs.den.namespace`) that plug them together.
+  aspects/namespaces (`inputs.den.namespace`) that plug them together. Keep
+  private inputs lazy (referenced only inside host/service option bodies, not
+  forced at top level) so reusable outputs like `devShells` stay consumable
+  without private-repo credentials.
 - **No defensive shims or domain-service secrets in `zen`**: Service-specific
   `sops.secrets` declarations (such as `paseo-api-token` for `agents.nix`)
   and reusable domain aspects (`clusters`, `agents`, `infra`, `packages`)
@@ -180,7 +189,8 @@ Keep Den's four concepts distinct:
     `nixpkgs.overlays` inside `homeManager`).
   - **`agents.nix`**: Do **not** force `inputs.nixpkgs.follows = "nixpkgs"` on
     `agents.nix` (its `llm-agents` pin intentionally stays unfollowed so
-    packages hit the numtide binary cache). It exports named modules
+    packages hit the numtide binary cache). It exports `overlays.default` and
+    named modules
     (`modules.homeManager.{ai,claude,pi,paseo,hermes-desktop,magpie-cli,magpie-desktop}`
     and `modules.nixos.{hermes,honcho,magpie,paseo}`), not `.default`.
   - **`packages.nix`**: Exports `overlays.default`, `homeModules.default` (and
@@ -197,18 +207,22 @@ Keep Den's four concepts distinct:
     `provides.to-users.homeManager`, never top-level `homeManager`.
   - Keep `imports = [ ... ];` at the top level of a NixOS module, never inside
     `lib.mkMerge`.
-  - For optional external secrets (`sops-nix`), never evaluate an unset option
-    like `config.sops.defaultSopsFile != null`; gate on `inputs ? secrets` or
-    `options.sops.defaultSopsFile.isDefined` (or pass credential file paths via
-    module options).
+  - Consume `zoldt/secrets.nix`'s `modules.nixos.default`
+    (`zoldt.secrets.sopsFile`) and `modules.homeManager.default`
+    (`zoldt.secrets.ageKeyCommand`). Never evaluate an unset `sops` option like
+    `config.sops.defaultSopsFile != null`; gate on `inputs ? secrets` or
+    `options.sops.defaultSopsFile.isDefined` in a separate module from
+    `imports`.
 
 ## Code intelligence and config graph
 
-- **Repo dev shell & Nix LSP (`nixd`)**: Planned for this repo's
-  `perSystem.devShells.default` (used when running `nix develop` inside `zen`,
-  not installed system-wide on hosts) to provide `nixd`, `alejandra`, and `nh`
-  for semantic Nix diagnostics, hover types, and flake/NixOS/Home Manager
-  option resolution.
+- **Repo dev shell & Nix LSP (`nixd`)**: Defined in `modules/dev-shells/nix.nix`
+  (`perSystem.devShells.nix`, aliased to `devShells.default` for `nix develop`
+  inside `zen` — not installed system-wide on hosts, and without `nh`, which
+  lives in `modules/system/admin.nix`). Provides `nixd` and `alejandra` for
+  semantic Nix diagnostics, hover types, and flake/NixOS/Home Manager option
+  resolution, and can be reused in other projects via
+  `nix develop github:zoldt/zen#nix` or `inputsFrom`.
 - **Config graph (`den-diagram`)**: Expose pure, system-independent
   `flake.diagrams` outputs built from `den.lib.capture.captureFleet` and
   [denful/den-diagram](https://github.com/denful/den-diagram) — no shell
