@@ -19,15 +19,19 @@ that rarely changes; keep domain logic there rather than in `zen`. Spoke
 flakes never import `zen`, keeping the dependency graph strictly one-way:
 
 - **[zoldt/clusters.nix](https://github.com/zoldt/clusters.nix)** *(private)* — Kubernetes
-  cluster aspects: `clusters.main` (bare-metal main `k3s` + initial bootstrap),
-  `clusters.main-vm` (`clusters.main` wrapped inside a MicroVM guest), and
-  `clusters.vps` (VPS `k3s` + initial bootstrap), plus `clusters.schema.host`
-  and the built manifests under `manifests/` deployed by Argo. Consumed as a
-  flake input so a host in `zen` includes the aspect it needs.
+  cluster modules and thin Den aspects: dual-exports `nixosModules.{default,main,main-vm,vps}`
+  (with backend-agnostic secret inputs like `tokenFile` — no `sops-nix`
+  coupling) and `denful.clusters.{main,main-vm,vps,schema.host}` (`main-vm`
+  wraps `main` inside a MicroVM guest), plus the built manifests under
+  `manifests/` deployed by Argo. Consumed as a flake input so a host in `zen`
+  includes the aspect or module it needs.
 - **[zoldt/agents.nix](https://github.com/zoldt/agents.nix)** — Greenfield Den
-  flake exposing the `agents` namespace (`flake.denful.agents.*`) instead of
-  reusing Home Manager's `programs.*` for MCP, skills, rules, or harnesses,
-  plus standalone runnable wrapped agent packages
+  flake dual-exporting `homeModules.default` (top-level `agents.*` namespace
+  never delegating to Home Manager's `programs.*`, keeping `rules`/`skills`/`mcp`
+  independent of `omp`), `nixosModules.default` (server-side agent services with
+  backend-agnostic secret inputs — no `sops-nix` coupling), thin
+  `denful.agents.{base,omp,rules,skills,mcp,paseo,schema.conf}` wrappers,
+  standalone runnable wrapped agent packages
   (`nix run github:zoldt/agents.nix#<agent>`), AI tool packages, and
   `overlays.default`. Starts with `omp` (`agents.omp` + `packages.<system>.omp`);
   future harnesses like `agents.claude-code` follow the same pattern. If a new
@@ -38,22 +42,27 @@ flakes never import `zen`, keeping the dependency graph strictly one-way:
   [nvf](https://github.com/NotAShelf/nvf) Neovim configuration (with LSPs,
   formatters, linters, and treesitter grammars bundled in its Nix wrapper
   closure — no Mason) and reusable project dev shells (`devShells.<system>.nix`
-  / `default`) that bundle Neovim into every shell. Exports
-  `packages.<system>.default`, `devShells.<system>.{nix,default}`, and
+  / `default`) that bundle Neovim into every shell. Dual-exports
+  `packages.<system>.default`, `devShells.<system>.{nix,default}`,
+  `homeModules.default`, `nixosModules.default`, and
   `denful.dev.{nvim,schema.conf}`. Do not manage Neovim or agent configs via
   `git-sync` or a mutable dotfiles repo.
 - **[zoldt/packages.nix](https://github.com/zoldt/packages.nix)** — Greenfield
   Den flake for all other custom packages (non-AI/non-harness) and reusable
-  custom NixOS / Home Manager aspects and options not in nixpkgs. Exports
-  `overlays.default`, `packages.*`, and `flake.denful.packages.*`. Put new
-  non-AI packages and reusable options there, not here.
+  custom NixOS / Home Manager modules and aspects not in nixpkgs. Dual-exports
+  `overlays.default`, `packages.*`, `nixosModules.{default,overlay}`,
+  `homeModules.default`, and `flake.denful.packages.*` (backend-agnostic secret
+  inputs when needed — no `sops-nix` coupling). Put new non-AI packages and
+  reusable options there, not here.
 - **[zoldt/secrets.nix](https://github.com/zoldt/secrets.nix)** *(private)* —
-  Standalone private secrets repository holding `secrets.schema.conf` (entity
-  unlock options), `secrets.sops` (encapsulated `sops-nix` wiring so `zen`
-  never touches `sops-nix` internals), the encrypted `sops` files, and a
-  standalone `nix run github:zoldt/secrets.nix#edit -- [file.yaml]` workflow
-  that edits via `sops` in a tempfile and auto-commits, pushes a branch, and
-  opens a PR. Never commit `sops` files or plaintext credentials to `zen`.
+  Standalone private secrets repository and the **only** repo that touches
+  `sops-nix`. Dual-exports `nixosModules.default` and `homeModules.default`
+  (exposing `secrets.{enable,sopsFile,unlock.*,entries.<name>.path}`), thin
+  `secrets.schema.conf` and `secrets.sops` Den wrappers, the encrypted `sops`
+  files, and a standalone `nix run github:zoldt/secrets.nix#edit -- [file.yaml]`
+  workflow that edits via `sops` in a tempfile and auto-commits, pushes a
+  branch, and opens a PR. Never commit `sops` files or plaintext credentials to
+  `zen`.
 - **[zoldt/.github](https://github.com/zoldt/.github)** — Reusable GitHub
   Actions workflows authored with
   [actions.nix](https://github.com/nialov/actions.nix) (`on.workflow_call`),
@@ -206,11 +215,10 @@ Keep Den's four concepts distinct:
   plaintext credentials; never run `tofu apply` or `tofu destroy` without
   explicit owner approval.
 - **Consuming spoke flakes**:
-  - Spoke flakes publish Den namespaces (`flake.denful.<ns>`) rather than
-    vanilla `homeManagerModules.default` / `nixosModules.default` + `.enable`
-    booleans. Inclusion activates an aspect (`includes = [ agents.omp ]`);
-    namespace merging lets `zen` extend imported aspects directly. Standalone
-    non-Den use goes through `packages.<system>.*`.
+  - Spoke flakes **dual-export** standard `homeModules` / `nixosModules` as
+    the single source of truth (usable by any non-Den flake) plus thin
+    `denful.<ns>.*` Den aspects wrapping them (inclusion activates an aspect).
+    Standalone non-Den CLI use goes through `packages.<system>.*`.
   - Wire each spoke into `zen` via `flake-file.inputs` using Den's namespace
     pattern:
 
@@ -220,11 +228,13 @@ Keep Den's four concepts distinct:
       (inputs.den.namespace "dev" [ inputs.dev ])
     ];
     den.schema.conf.imports = [ secrets.schema.conf ]; # when a spoke exports schema modules
-    den.aspects.trent.includes = [ agents.omp dev.nvim ];
+    den.aspects.trent.includes = [ agents.rules agents.skills agents.mcp agents.omp dev.nvim ];
     den.aspects.my-host.includes = [ clusters.main secrets.sops ];
     ```
 
-    Because the reusable public `devShells.nix` lives in
+    Configure shared options (`agents.{rules,skills,mcp}`,
+    `secrets.entries.<name>`, etc.) directly inside aspect `homeManager` /
+    `nixos` modules. Because the reusable public `devShells.nix` lives in
     [zoldt/dev.nix](https://github.com/zoldt/dev.nix) (zero private inputs),
     `zen` can import the spoke namespaces directly at top level without
     breaking unauthenticated external `nix develop` usage.
@@ -234,7 +244,7 @@ Keep Den's four concepts distinct:
     non-context named-arg factory functions from `flake.denful.<ns>` (`namespace.nix`
     strips `__functor` on import).
   - **Empty-attrset stubbing**: During initial scaffolding, spoke flakes export
-    every planned aspect and schema module as `{ }`
+    every planned standard module, aspect, and schema module as `{ }`
     (and `overlays.default` as `_final: _prev: { }`) so `zen` can wire
     namespaces, schema imports, and `includes` from day one without defensive
     shims.
@@ -246,12 +256,10 @@ Keep Den's four concepts distinct:
     numtide binary cache.
   - Never add `zen` as a flake input to any spoke repo (keep the flake
     dependency graph acyclic).
-- **No defensive shims or domain-service secrets in `zen`**: Service-specific
-  `sops.secrets` declarations (such as `paseo-api-token` for `agents.nix`)
-  and reusable domain aspects (`clusters`, `agents`, `packages`)
-  belong in the owning domain flake, not wrapped inside `zen`. If a domain
-  flake does not yet export what `zen` needs, export it from that domain
-  flake (or track the dependency) rather than writing defensive
+- **No defensive shims**: Reusable domain modules and aspects (`clusters`,
+  `agents`, `packages`) belong in the owning domain flake, not wrapped inside
+  `zen`. If a domain flake does not yet export what `zen` needs, export it from
+  that domain flake (or track the dependency) rather than writing defensive
   `lib.optional` existence-check shims in `zen`.
 - **Den & NixOS gotchas**:
   - Use `stateVersion = "26.11"` (via `den.default`).
@@ -263,13 +271,15 @@ Keep Den's four concepts distinct:
     `provides.to-users.homeManager`, never top-level `homeManager`.
   - Keep `imports = [ ... ];` at the top level of a NixOS module, never inside
     `lib.mkMerge`.
-  - `zen` never imports `sops-nix` directly and never sets `sops.*` options.
-    Import `secrets.schema.conf` into `den.schema.conf.imports`, set per-entity
+  - **Decoupled secrets**: `zen` and spoke service repos (`agents.nix`,
+    `clusters.nix`, `packages.nix`) never import `sops-nix` directly and never
+    set raw `sops.*` options. `secrets.nix` is the sole owner of `sops-nix`:
+    import `secrets.schema.conf` into `den.schema.conf.imports`, set per-entity
     `secrets.*` unlock fields (`ageKeyFile`, `sshKeyPaths`, `sshKeyFile`,
-    `sshKeyCommand`, `ageKeyCommand`) on hosts/users/homes, and include
-    `secrets.sops`. Raw age keys (`SOPS_AGE_KEY`) never enter Nix expressions
-    (runtime env only). Service-specific `sops.secrets.<name>` declarations
-    stay in their owning spoke flake, gated safely on `options ? sops`.
+    `sshKeyCommand`, `ageKeyCommand`) on hosts/users/homes, include
+    `secrets.sops`, declare `secrets.entries.<name>`, and wire `.path` (or
+    env/command) into service modules' backend-agnostic secret inputs. Raw age
+    keys (`SOPS_AGE_KEY`) never enter Nix expressions (runtime env only).
 
 ## Code intelligence and config graph
 
