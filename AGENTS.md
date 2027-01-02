@@ -8,21 +8,16 @@ and related repositories.
 ## Scope and boundaries
 
 `zen` is the public root composition flake where everything runs. It owns
-host configurations, users, home configurations, whole-system variables, and
-the thin glue aspects that connect those hosts and variables into the domain
-flakes below using Den's constructs (namespaces, aspects, attributes/pipes, and
-policies).
+host configurations, users, home configurations, whole-system variables,
+non-GitHub Terraform / OpenTofu infrastructure-as-code managed through
+[terranix](https://terranix.org) under `modules/infra/`, and the thin glue
+aspects that connect those hosts and variables into the domain flakes below
+using Den's constructs (namespaces, aspects, attributes/pipes, and policies).
 
 The domain flakes below act as flake inputs to `zen` and hold stable logic
 that rarely changes; keep domain logic there rather than in `zen`. Spoke
 flakes never import `zen`, keeping the dependency graph strictly one-way:
 
-- **[zoldt/infra.nix](https://github.com/zoldt/infra.nix)** *(private)* —
-  Terraform / OpenTofu infrastructure managed through
-  [terranix](https://terranix.org), consumed as a flake input and run from
-  `zen`. Exports `flakeModules.terranix` (wrapping `terranix.flakeModule` and
-  the `pkgs.opentofu` bridge), `infra.classes.terranix`, `infra.terranix`,
-  `infra.schema.conf`, and `infra.stacks`.
 - **[zoldt/clusters.nix](https://github.com/zoldt/clusters.nix)** *(private)* — Kubernetes
   cluster aspects: `clusters.main` (bare-metal main `k3s` + initial bootstrap),
   `clusters.main-vm` (`clusters.main` wrapped inside a MicroVM guest), and
@@ -62,7 +57,9 @@ flakes never import `zen`, keeping the dependency graph strictly one-way:
 - **[zoldt/.github](https://github.com/zoldt/.github)** — Reusable GitHub
   Actions workflows authored with
   [actions.nix](https://github.com/nialov/actions.nix) (`on.workflow_call`),
-  pinned by commit SHA and called across all `zoldt/*` repos.
+  pinned by commit SHA and called across all `zoldt/*` repos, plus GitHub
+  Terraform / OpenTofu (`terranix`, `github` provider) for `zoldt/*`
+  repositories and settings.
 
 ## Core principles
 
@@ -112,9 +109,11 @@ repo's MCP servers (`.mcp.json`) or upstream docs:
   - `/denful/den` — Den framework, aspects, policies, batteries, capture
   - `/denful/import-tree` — module tree auto-discovery
   - `/denful/flake-file` — declarative `flake.nix` generation
+  - `/terranix/terranix` — terranix module options and `flakeModule`
 - **DeepWiki MCP** (`https://mcp.deepwiki.com/mcp`):
   - `denful/den` (https://deepwiki.com/denful/den)
-- **Official docs**: https://den.denful.dev
+  - `terranix/terranix`
+- **Official docs**: https://den.denful.dev and https://terranix.org
 
 ### Mental model
 
@@ -156,7 +155,7 @@ Keep Den's four concepts distinct:
     dendritic.nix   # flake-file + den bootstrap, core inputs, and perSystem.formatter (nixfmt-tree)
     defaults.nix    # den.default, den.schema.conf (shared vars), den.schema.* defaults
     diagrams.nix    # pure flake.diagrams via den-diagram
-    dev-shells/     # repo devShells (nix.nix: inherits zoldt/dev.nix, no nh)
+    dev-shells/     # repo devShells (nix.nix: inherits zoldt/dev.nix + opentofu, no nh)
     hosts/          # one file (or dir with hardware) per host: den.hosts.<sys>.<host> + den.aspects.<host>
     users/          # one file per user: den.users.<user> (with hosts), den.aspects.<user>, and standalone den.homes
     desktop/        # Noctalia, Hyprland, GUI apps, browsers, theming
@@ -164,7 +163,8 @@ Keep Den's four concepts distinct:
     terminal/       # terminal emulator, multiplexer, TUI tools
     dev/            # language toolchains, git, dev.nix integration
     system/         # admin.nix (nh + fleet-admin tools), disks, preservation, hardware, audio, nix, comin, tailnet, base host secrets.nix glue
-    services/       # host services and thin namespace wiring from domain flakes (clusters, agents, infra)
+    services/       # host services and thin namespace wiring from domain flakes (clusters, agents)
+    infra/          # terranix / OpenTofu wiring, providers, and stacks (except GitHub, in zoldt/.github)
   ```
 
   No separate `modules/hosts.nix`, `modules/vars.nix`, `modules/dev-shell.nix`,
@@ -192,6 +192,19 @@ Keep Den's four concepts distinct:
   - Use **Den aspect output classes** (`den.aspects.<feature>.packages` /
     `.devShells`) only when individual feature aspects need to contribute
     packages or dev tools dynamically.
+- **Terranix / OpenTofu (`modules/infra/`)**: Follow Den's `terranix-demo`
+  pattern (`inputs.terranix.flakeModule`,
+  `den.classes.terranix = { description = "..."; };`,
+  `den.lib.policy.instantiate`, `terraformWrapper.package = pkgs.opentofu`)
+  under `modules/infra/`. Set `terranix.exportDevShells = false` and
+  `terranix.exportApps = false` (both default to `true` upstream) so `terranix`
+  exports `packages.<system>.<stack>` (with `.plan`/`.apply`/`.destroy`
+  passthru) cleanly without colliding with `devShells.default` or creating
+  redundant `apps`. GitHub provider resources live in
+  [zoldt/.github](https://github.com/zoldt/.github); all other Terraform /
+  OpenTofu stacks live here. Never commit `.tfstate`, `.terraform/`, or
+  plaintext credentials; never run `tofu apply` or `tofu destroy` without
+  explicit owner approval.
 - **Consuming spoke flakes**:
   - Spoke flakes publish Den namespaces (`flake.denful.<ns>`) rather than
     vanilla `homeManagerModules.default` / `nixosModules.default` + `.enable`
@@ -199,13 +212,10 @@ Keep Den's four concepts distinct:
     namespace merging lets `zen` extend imported aspects directly. Standalone
     non-Den use goes through `packages.<system>.*`.
   - Wire each spoke into `zen` via `flake-file.inputs` using Den's namespace
-    pattern (and import `inputs.infra.flakeModules.terranix` so `zen` gets the
-    `terranix` `perSystem` `pkgs.opentofu` bridge without duplicating it):
+    pattern:
 
     ```nix
     imports = [
-      inputs.infra.flakeModules.terranix
-      (inputs.den.namespace "infra" [ inputs.infra ])
       (inputs.den.namespace "agents" [ inputs.agents ])
       (inputs.den.namespace "dev" [ inputs.dev ])
     ];
@@ -216,7 +226,7 @@ Keep Den's four concepts distinct:
 
     Because the reusable public `devShells.nix` lives in
     [zoldt/dev.nix](https://github.com/zoldt/dev.nix) (zero private inputs),
-    `zen` can import all 6 spoke namespaces directly at top level without
+    `zen` can import the spoke namespaces directly at top level without
     breaking unauthenticated external `nix develop` usage.
     Namespace-level `classes` (`<ns>.classes.*`) merge automatically into
     `den.classes` on import; namespace-level `schema` (`<ns>.schema.*`) must be
@@ -224,7 +234,7 @@ Keep Den's four concepts distinct:
     non-context named-arg factory functions from `flake.denful.<ns>` (`namespace.nix`
     strips `__functor` on import).
   - **Empty-attrset stubbing**: During initial scaffolding, spoke flakes export
-    every planned aspect, schema module, and `flakeModules.terranix` as `{ }`
+    every planned aspect and schema module as `{ }`
     (and `overlays.default` as `_final: _prev: { }`) so `zen` can wire
     namespaces, schema imports, and `includes` from day one without defensive
     shims.
@@ -238,7 +248,7 @@ Keep Den's four concepts distinct:
     dependency graph acyclic).
 - **No defensive shims or domain-service secrets in `zen`**: Service-specific
   `sops.secrets` declarations (such as `paseo-api-token` for `agents.nix`)
-  and reusable domain aspects (`clusters`, `agents`, `infra`, `packages`)
+  and reusable domain aspects (`clusters`, `agents`, `packages`)
   belong in the owning domain flake, not wrapped inside `zen`. If a domain
   flake does not yet export what `zen` needs, export it from that domain
   flake (or track the dependency) rather than writing defensive
@@ -268,7 +278,7 @@ Keep Den's four concepts distinct:
   inside `zen` — without `nh`, which lives in `modules/system/admin.nix`),
   inheriting `inputs.dev.devShells.${system}.nix` from
   [zoldt/dev.nix](https://github.com/zoldt/dev.nix) (`nvim`, `nixd`, `nixfmt`,
-  `nixfmt-tree`). External or work projects reuse
+  `nixfmt-tree`) plus `pkgs.opentofu`. External or work projects reuse
   `nix develop github:zoldt/dev.nix#nix` (or `inputsFrom`) directly so they
   never need `zen`'s private inputs.
 - **Config graph (`den-diagram`)**: Expose pure, system-independent
