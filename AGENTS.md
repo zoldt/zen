@@ -155,7 +155,11 @@ Keep Den's four concepts distinct:
 
 - **Auto-discovery (`import-tree`)**: Every `.nix` file under `modules/` is
   imported automatically. Prefix helper files or directories that are imported
-  explicitly with `_` so `import-tree` skips them.
+  explicitly with `_` so `import-tree` skips them. Any module that only exists
+  to provide a function for other modules must live in a `lib/` (auto-imported,
+  exposing `flake.lib.*` / `den.lib.*`) or `_lib/` (skipped by `import-tree`,
+  imported explicitly) directory, named `<function-name>.nix` in kebab-case
+  matching the function it provides.
 - **Module layout**: Keep repo-wide flake and Den wiring flat in `modules/`;
   put all actual implementation details (hosts, users, homes, settings,
   packages, dev shells, and aspects) in the domain directory that applies:
@@ -165,6 +169,7 @@ Keep Den's four concepts distinct:
     dendritic.nix   # flake-file + den bootstrap, core inputs, and perSystem.formatter (nixfmt-tree)
     defaults.nix    # den.default, den.schema.conf (shared vars), den.schema.* defaults
     diagrams.nix    # pure flake.diagrams via den-diagram
+    lib/ / _lib/    # function-only helpers named <function-name>.nix (kebab-case)
     dev-shells/     # repo devShells (nix.nix: inherits zoldt/dev.nix + opentofu, no nh)
     hosts/          # one file (or dir with hardware) per host: den.hosts.<sys>.<host> + den.aspects.<host>
     users/          # one file per user: den.users.<user> (with hosts), den.aspects.<user>, and standalone den.homes
