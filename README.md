@@ -7,20 +7,39 @@ agent tooling.
 
 > This repository is currently a docs-first scaffold. The next step is
 > initializing the flake from Den's `default` template (`flake-parts`,
-> `flake-file`, `import-tree`, `home-manager`, `nh`), then wiring the dev shell
-> (`nixd`) and config graph app (`den-diagram`).
+> `flake-file`, `import-tree`, `home-manager`, `nh`), then wiring
+> `modules/dev-shells/nix.nix` (inheriting from `zoldt/dev.nix`) and pure
+> config graph outputs (`flake.diagrams` via `den-diagram`).
 
 ## Related repositories
 
-`zen` owns hosts, users, and home configurations. Everything else lives in its
-own repository:
+`zen` is the root flake where everything runs. It holds host configurations,
+users, home configurations, whole-system variables, non-GitHub Terraform /
+OpenTofu stacks authored with [terranix](https://terranix.org) under
+`modules/infra/`, and the Den glue aspects that wire hosts and variables into
+the domain flakes below (each consumed as a flake input):
 
-| Repository | Owns | Integration with `zen` |
+| Repository | Exports | Integration with `zen` |
 | --- | --- | --- |
-| [zoldt/clusters.nix](https://github.com/zoldt/clusters.nix) | Kubernetes clusters | Managed separately |
-| [zoldt/agents.nix](https://github.com/zoldt/agents.nix) | AI agent setups and services | Consumed today via overlays + `modules.homeManager` / `modules.nixos`; will refactor to Den aspects |
-| [zoldt/packages.nix](https://github.com/zoldt/packages.nix) | Custom packages and custom NixOS / Home Manager modules & options | Consumed today via `overlays.default` + `homeModules` / `nixosModules`; will refactor to Den aspects |
-| External `sops-nix` repo *(TBD)* | Encrypted secrets | Secrets live outside `zen` and are never committed here |
+| [zoldt/clusters.nix](https://github.com/zoldt/clusters.nix) *(private)* | `nixosModules.{default,main,main-vm,vps}`, `denful.clusters.{main,main-vm,vps,schema.host}`, `manifests/`, `devShells.<system>.{nix,default}` | Private flake input; dual export (standard modules + thin Den aspects), backend-agnostic secret inputs wired from `secrets.nix` |
+| [zoldt/agents.nix](https://github.com/zoldt/agents.nix) | `homeModules.default`, `nixosModules.{default,overlay}`, `denful.agents.{base,overlay,omp,rules,skills,mcp,paseo,schema.conf}`, `packages.<system>.omp`, `overlays.default`, `devShells.<system>.{nix,default}` | Flake input; dual export (`agents.*` decoupled from Home Manager `programs.*`, `rules`/`skills`/`mcp` independent of `omp`, backend-agnostic secrets) |
+| [zoldt/dev.nix](https://github.com/zoldt/dev.nix) | `packages.<system>.default`, `devShells.<system>.{nix,default}`, `homeModules.default`, `nixosModules.default`, `denful.dev.{nvim,schema.conf}` | Public flake input with zero `zoldt/*` inputs; dual export owning `nvf` Neovim (Nix-bundled LSPs/formatters) and reusable dev shells for every repo |
+| [zoldt/packages.nix](https://github.com/zoldt/packages.nix) | `packages.<system>.*`, `overlays.default`, `nixosModules.{default,overlay}`, `homeModules.default`, `denful.packages.{overlay,schema.conf,<feature>}`, `devShells.<system>.{nix,default}` | Flake input for non-AI custom packages and dual-exported reusable NixOS / Home Manager modules and Den aspects |
+| [zoldt/secrets.nix](https://github.com/zoldt/secrets.nix) *(private)* | `nixosModules.default`, `homeModules.default`, `denful.secrets.{schema.conf,sops}`, `packages.<system>.edit`, `devShells.<system>.{nix,default}` | Private flake input; sole owner of `sops-nix`, exposing `secrets.{unlock,entries.<name>.path}` wired into secret-agnostic service modules |
+| [zoldt/.github](https://github.com/zoldt/.github) | Reusable `on.workflow_call` workflows in `.github/workflows/*.yml`, GitHub Terraform / OpenTofu (`packages.<system>.github`), `packages.<system>.render-workflows`, `checks.<system>.actions`, `devShells.<system>.{nix,default}` | Workflows called across all `zoldt/*` repos pinned by commit SHA; owns the `github` OpenTofu provider via `terranix` |
+
+## Exports
+
+Once initialized from Den's `default` template, `zen` exposes:
+
+| Output | Initial stub | Purpose |
+| --- | --- | --- |
+| `nixosConfigurations.<host>` | *(per host)* | NixOS host configurations |
+| `homeConfigurations.<home>` | *(when declared)* | Standalone Home Manager configurations |
+| `packages.<system>.<stack>` | *(per stack)* | Non-GitHub Terraform / OpenTofu stacks via `terranix.flakeModule` with `pkgs.opentofu` (`.plan`/`.apply`/`.destroy` passthru; `exportDevShells = false`, `exportApps = false`) |
+| `devShells.<system>.nix` (aliased to `devShells.<system>.default`) | *(from `zoldt/dev.nix` + `opentofu`)* | `zen`'s repo dev shell inheriting `inputs.dev.devShells.${system}.nix` (`nvim`, `nixd`, `nixfmt`, `nixfmt-tree`) plus `pkgs.opentofu`; external/work projects reuse `github:zoldt/dev.nix#nix` directly |
+| `diagrams.*` | `summary`, `<host>-summary`, `scope-topology` | Pure system-independent `den-diagram` outputs |
+| `formatter.<system>` | `pkgs.nixfmt-tree` | Official RFC 166 `nixfmt` via `nixfmt-tree` |
 
 ## Planned layout and commands
 
@@ -29,7 +48,7 @@ Once initialized from Den's `default` template:
 | Path | Holds |
 | --- | --- |
 | `flake.nix` | Auto-generated by `flake-file` (do not hand-edit) |
-| `modules/` | Auto-imported by `import-tree` (`_`-prefixed paths skipped) |
+| `modules/` | Auto-imported by `import-tree` (`_`-prefixed paths skipped): flat flake-wiring files (`dendritic.nix`, `defaults.nix`, `diagrams.nix`) and domain directories (`dev-shells/`, `hosts/`, `users/`, `desktop/`, `shell/`, `terminal/`, `dev/`, `system/`, `services/`, `infra/`) |
 | `.mcp.json` | Project MCP servers (`context7`, `deepwiki`) |
 | `AGENTS.md` | Rules, Den conventions, and verification workflow |
 | `CLAUDE.md` | Bridge to `AGENTS.md` (`@AGENTS.md`) |
@@ -37,9 +56,12 @@ Once initialized from Den's `default` template:
 Planned flake commands (available after stubbing the template):
 
 ```sh
-nix develop            # dev shell with nixd and Nix tooling
-nix run .#write-flake  # regenerate flake.nix from flake-file.inputs
-nix run .#graph        # render resolved Den aspect/scope graph via den-diagram
-nix flake check        # validate flake, checks, and check-flake-file
-nix run .#<host>       # build a host via nh (pass `-- switch` to switch)
+nix develop                               # enter devShells.nix (from zoldt/dev.nix: nvim, nixd, nixfmt, nixfmt-tree + opentofu)
+nix run .#write-flake                     # regenerate flake.nix from flake-file.inputs
+nix run .#<stack>.plan                    # plan a terranix / OpenTofu stack under modules/infra/
+nix eval --raw .#diagrams.summary         # fleet Markdown summary via den-diagram
+nix eval --raw .#diagrams.<host>-summary  # per-host aspect/policy summary
+nix fmt                                   # format Nix files with nixfmt-tree (RFC 166)
+nix flake check                           # validate flake, checks, and check-flake-file
+nh os switch                              # switch a host from a fleet-admin machine (`admin` aspect)
 ```
