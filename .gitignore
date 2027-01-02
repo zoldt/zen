@@ -1,0 +1,11 @@
+# Nix build results and direnv
+result
+result-*
+.direnv/
+
+# Terranix / OpenTofu generated config and runtime state
+config.tf.json
+.terraform/
+.terraform.lock.hcl
+*.tfstate*
+*.tfplan
