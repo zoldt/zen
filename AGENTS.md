@@ -20,7 +20,7 @@ flakes never import `zen`, keeping the dependency graph strictly one-way:
 
 - **[zoldt/clusters.nix](https://github.com/zoldt/clusters.nix)** *(private)* — Kubernetes
   cluster modules and thin Den aspects: dual-exports `nixosModules.{default,main,main-vm,vps}`
-  (with backend-agnostic secret inputs like `tokenFile` — no `sops-nix`
+  (with backend-agnostic secret inputs like `token.file` — no `sops-nix`
   coupling) and `denful.clusters.{main,main-vm,vps,schema.host}` (`main-vm`
   wraps `main` inside a MicroVM guest), plus the built manifests under
   `manifests/` deployed by Argo. Consumed as a flake input so a host in `zen`
@@ -28,10 +28,11 @@ flakes never import `zen`, keeping the dependency graph strictly one-way:
 - **[zoldt/agents.nix](https://github.com/zoldt/agents.nix)** — Greenfield Den
   flake dual-exporting `homeModules.default` (top-level `agents.*` namespace
   never delegating to Home Manager's `programs.*`, keeping `rules`/`skills`/`mcp`
-  independent of `omp`), `nixosModules.default` (server-side agent services with
-  backend-agnostic secret inputs — no `sops-nix` coupling), thin
-  `denful.agents.{base,omp,rules,skills,mcp,paseo,schema.conf}` wrappers,
-  standalone runnable wrapped agent packages
+  independent of `omp`), `nixosModules.{default,overlay}` (server-side agent
+  services with backend-agnostic secret inputs — no `sops-nix` coupling — plus
+  overlay module), thin
+  `denful.agents.{base,overlay,omp,rules,skills,mcp,paseo,schema.conf}`
+  wrappers, standalone runnable wrapped agent packages
   (`nix run github:zoldt/agents.nix#<agent>`), AI tool packages, and
   `overlays.default`. Starts with `omp` (`agents.omp` + `packages.<system>.omp`);
   future harnesses like `agents.claude-code` follow the same pattern. If a new
@@ -185,8 +186,12 @@ Keep Den's four concepts distinct:
   on machines where Trent administers the fleet).
 - **Standard `nixpkgs` URL & declarative `flake.nix` (`flake-file`)**: Set
   `flake-file.inputs.nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst";`
-  (leaving `agents.nix`'s `llm-agents.nix` unfollowed). Declare inputs in
-  modules under `flake-file.inputs` and regenerate `flake.nix` with
+  (leaving `agents.nix`'s `llm-agents.nix` unfollowed) and use
+  `github:denful/flake-file` (not the legacy `github:vic/flake-file` redirect).
+  Bootstrap a fresh repo once with
+  `nix flake init -t github:denful/flake-file#dendritic` (or a minimal
+  bootstrap `flake.nix` refreshed with `nix run .#write-flake`); thereafter
+  declare inputs under `flake-file.inputs` and regenerate `flake.nix` with
   `nix run .#write-flake`. Leave `flake-file.formatter` at its built-in default
   (`pkgs: pkgs.nixfmt`). Never edit `flake.nix` by hand.
 - **Flake output placement**:
@@ -201,24 +206,32 @@ Keep Den's four concepts distinct:
   - Use **Den aspect output classes** (`den.aspects.<feature>.packages` /
     `.devShells`) only when individual feature aspects need to contribute
     packages or dev tools dynamically.
-- **Terranix / OpenTofu (`modules/infra/`)**: Follow Den's `terranix-demo`
-  pattern (`inputs.terranix.flakeModule`,
-  `den.classes.terranix = { description = "..."; };`,
-  `den.lib.policy.instantiate`, `terraformWrapper.package = pkgs.opentofu`)
-  under `modules/infra/`. Set `terranix.exportDevShells = false` and
+- **Terranix / OpenTofu (`modules/infra/`)**: Import
+  `inputs.terranix.flakeModule` with `terraformWrapper.package = pkgs.opentofu`.
+  Use `den.classes.terranix = { description = "..."; };` +
+  `den.policies.host-to-terranix` (`den.lib.policy.instantiate`) for
+  host-linked resources, and declare standalone non-host stacks (e.g.
+  Cloudflare DNS) directly under
+  `perSystem.terranix.terranixConfigurations.<stack>` in
+  `modules/infra/<stack>.nix`. Set `terranix.exportDevShells = false` and
   `terranix.exportApps = false` (both default to `true` upstream) so `terranix`
   exports `packages.<system>.<stack>` (with `.plan`/`.apply`/`.destroy`
   passthru) cleanly without colliding with `devShells.default` or creating
   redundant `apps`. GitHub provider resources live in
   [zoldt/.github](https://github.com/zoldt/.github); all other Terraform /
-  OpenTofu stacks live here. Never commit `.tfstate`, `.terraform/`, or
-  plaintext credentials; never run `tofu apply` or `tofu destroy` without
-  explicit owner approval.
+  OpenTofu stacks live here. Add a `.gitignore` covering `config.tf.json`,
+  `.terraform/`, `.terraform.lock.hcl`, `*.tfstate*`, and `*.tfplan`. Never
+  commit `.tfstate`, `.terraform/`, or plaintext credentials; never run
+  `tofu apply` or `tofu destroy` without explicit owner approval.
 - **Consuming spoke flakes**:
   - Spoke flakes **dual-export** standard `homeModules` / `nixosModules` as
     the single source of truth (usable by any non-Den flake) plus thin
     `denful.<ns>.*` Den aspects wrapping them (inclusion activates an aspect).
     Standalone non-Den CLI use goes through `packages.<system>.*`.
+  - Initialize [zoldt/dev.nix](https://github.com/zoldt/dev.nix) on `main`
+    first so all spokes resolve `inputs.dev.devShells.${system}.nix`. Use
+    `github:zoldt/<repo>` URLs for all spoke inputs (private repos authenticate
+    via Nix `access-tokens` / `gh`).
   - Wire each spoke into `zen` via `flake-file.inputs` using Den's namespace
     pattern:
 
@@ -228,6 +241,7 @@ Keep Den's four concepts distinct:
       (inputs.den.namespace "dev" [ inputs.dev ])
     ];
     den.schema.conf.imports = [ secrets.schema.conf ]; # when a spoke exports schema modules
+    den.schema.host.includes = [ packages.overlay agents.overlay ];
     den.aspects.trent.includes = [ agents.rules agents.skills agents.mcp agents.omp dev.nvim ];
     den.aspects.my-host.includes = [ clusters.main secrets.sops ];
     ```
@@ -246,10 +260,12 @@ Keep Den's four concepts distinct:
   - **Empty-attrset stubbing**: During initial scaffolding, spoke flakes export
     every planned standard module, aspect, and schema module as `{ }`
     (and `overlays.default` as `_final: _prev: { }`) so `zen` can wire
-    namespaces, schema imports, and `includes` from day one without defensive
-    shims.
+    namespaces, schema imports, and `includes = [ ... ]` from day one without
+    defensive shims. Set typed spoke options (`agents.*`, `secrets.entries.*`,
+    `clusters.*`) once the owning spoke declares its option schema.
   - With `home-manager.useGlobalPkgs = true`, apply `overlays.default` on
-    `nixos` only (shared automatically with Home Manager — do not duplicate
+    `nixos` only (via `den.schema.host.includes = [ packages.overlay agents.overlay ]`;
+    shared automatically with Home Manager — do not duplicate
     `nixpkgs.overlays` inside `homeManager`).
   - Keep `agents.nix`'s `llm-agents` `nixpkgs` unfollowed (do not force
     `inputs.nixpkgs.follows = "nixpkgs"` on `agents.nix`) so packages hit the
@@ -267,6 +283,8 @@ Keep Den's four concepts distinct:
     enabling Home Manager does not drop the `user` class.
   - Always include a `description` string on any custom `den.classes.<name>`
     declaration (required by Den's `classSchemaType`).
+  - Do not use deprecated `den.lib.parametric` / `fixedTo`; use plain
+    parametric aspect functions (`{ host, ... }:` / `{ user, ... }:`).
   - Host-included aspects deliver Home Manager config via
     `provides.to-users.homeManager`, never top-level `homeManager`.
   - Keep `imports = [ ... ];` at the top level of a NixOS module, never inside
@@ -275,11 +293,13 @@ Keep Den's four concepts distinct:
     `clusters.nix`, `packages.nix`) never import `sops-nix` directly and never
     set raw `sops.*` options. `secrets.nix` is the sole owner of `sops-nix`:
     import `secrets.schema.conf` into `den.schema.conf.imports`, set per-entity
-    `secrets.*` unlock fields (`ageKeyFile`, `sshKeyPaths`, `sshKeyFile`,
-    `sshKeyCommand`, `ageKeyCommand`) on hosts/users/homes, include
-    `secrets.sops`, declare `secrets.entries.<name>`, and wire `.path` (or
-    env/command) into service modules' backend-agnostic secret inputs. Raw age
-    keys (`SOPS_AGE_KEY`) never enter Nix expressions (runtime env only).
+    activation unlock fields (`ageKeyFile`, `sshKeyPaths`, `sshKeyFile`,
+    `sshKeyCommand`) — and `ageKeyCommand` on user entities for interactive CLI
+    `SOPS_AGE_KEY_CMD` + `pkgs.sops` — include `secrets.sops`, declare
+    `secrets.entries.<name>`, and wire `.path` into service modules' uniform
+    `{ file; env; command; }` secret-source inputs (e.g.
+    `agents.paseo.apiToken.file = config.secrets.entries.paseo-api-token.path;`).
+    Raw age keys (`SOPS_AGE_KEY`) never enter Nix expressions (runtime env only).
 
 ## Code intelligence and config graph
 
